@@ -62,7 +62,7 @@ async function addFiles(list) {
     if (bmp.close) bmp.close();
     await tick();
   }
-  if (bad) status(`${bad} file(s) could not be decoded (probably HEIC — convert to JPEG first)`);
+  if (bad) status(`${bad} file(s) could not be decoded (HEIC? convert to JPEG)`);
   frames.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   st.n = Math.min(64, Math.max(2, frames.length));
   syncInputs();
@@ -97,7 +97,7 @@ function computeCrop() {
     x0 = Math.max(x0, -f.s.x); x1 = Math.min(x1, 1 - f.s.x);
     y0 = Math.max(y0, -f.s.y); y1 = Math.min(y1, 1 - f.s.y);
   }
-  if (x1 - x0 < 0.3 || y1 - y0 < 0.3) { status('Alignment offsets are very large, so it may have failed. Try turning auto-align off.'); x0 = y0 = 0; x1 = y1 = 1; }
+  if (x1 - x0 < 0.3 || y1 - y0 < 0.3) { status('Alignment looks off. Try turning auto-align off.'); x0 = y0 = 0; x1 = y1 = 1; }
   crop = { x0, y0, x1, y1 };
 }
 function rebuildAligned() {
@@ -207,8 +207,8 @@ function setPlaying(on) {
 }
 function animInfo() {
   const m = active().length, P = animPeriod();
-  $('#animInfo').textContent = m > 1 ? `${P} steps per loop · ${(P / st.animFps).toFixed(1)} s` : '';
-  $('#gifInfo').textContent = m > 1 ? `· ${P * gifSub()} frames` : '';
+  $('#animInfo').textContent = m > 1 ? `${P} steps · ${(P / st.animFps).toFixed(1)}s` : '';
+  $('#gifInfo').textContent = m > 1 ? `${P * gifSub()} frames` : '';
 }
 $('#play').onclick = () => setPlaying(!playing);
 $('#animReset').onclick = () => { animPhase = 0; paint(); };
@@ -249,7 +249,7 @@ function drawOverlay() {
   if (st.tool === 'proj') {
     q.forEach(([x, y]) => {
       octx.beginPath(); octx.arc(x, y, 8 * k, 0, 7);
-      octx.fillStyle = '#ff4f86'; octx.fill(); octx.lineWidth = 2 * k; octx.strokeStyle = '#fff'; octx.stroke();
+      octx.fillStyle = '#45cfc6'; octx.fill(); octx.lineWidth = 2 * k; octx.strokeStyle = '#fff'; octx.stroke();
     });
   }
   if (['rect', 'circle', 'angular'].includes(st.mode)) {
@@ -279,7 +279,7 @@ function dab(p) {
   const m = toMask(p), r = (st.brush * (crop.x1 - crop.x0) * PW) / OW;
   mctx.globalCompositeOperation = st.tool === 'erase' ? 'destination-out' : 'source-over';
   const g = mctx.createRadialGradient(m.x, m.y, 0, m.x, m.y, r);
-  g.addColorStop(0, 'rgba(255,79,134,1)'); g.addColorStop(0.65, 'rgba(255,79,134,.95)'); g.addColorStop(1, 'rgba(255,79,134,0)');
+  g.addColorStop(0, 'rgba(69,207,198,1)'); g.addColorStop(0.65, 'rgba(69,207,198,.95)'); g.addColorStop(1, 'rgba(69,207,198,0)');
   mctx.fillStyle = g; mctx.beginPath(); mctx.arc(m.x, m.y, r, 0, 7); mctx.fill();
   mctx.globalCompositeOperation = 'source-over';
   if (st.tool !== 'erase') maskEmpty = false;
@@ -352,7 +352,7 @@ function listFrames() {
     row.append(cb, th, nm, sh, up, dn);
     L.append(row);
   });
-  $('#count').textContent = frames.length ? `${active().length}/${frames.length} in use` : 'No photos yet';
+  $('#count').textContent = frames.length ? `${active().length}/${frames.length}` : '';
   const sel = $('#base');
   sel.textContent = '';
   const o0 = document.createElement('option'); o0.value = '-1'; o0.textContent = 'Last active photo'; sel.append(o0);
@@ -366,7 +366,7 @@ const KEYS = ['n', 'cx', 'cy', 'ang', 'feather', 'rev', 'rows', 'cols', 'order',
 const PKEYS = ['roll', 'pitch', 'yaw', 'persp', 'scale', 'ox', 'oy'];
 const fmt = (k, v) => (['cx', 'cy', 'feather', 'ox', 'oy'].includes(k) ? Math.round(v * 100) + '%'
   : ['ang', 'roll', 'pitch', 'yaw'].includes(k) ? v + '°' : k === 'brush' ? v + 'px' : k === 'animFps' ? v + '/s' : k === 'scale' ? (+v).toFixed(2) + '×' : String(v));
-function syncProjLabel() { $('#projState').innerHTML = st.proj.quad ? '<span class="tag">custom corners</span>' : ''; }
+function syncProjLabel() { $('#projState').innerHTML = st.proj.quad ? '<span class="tag">custom</span>' : ''; }
 function syncInputs() {
   for (const k of KEYS) {
     const el = $('#' + k); if (!el) continue;
@@ -477,7 +477,7 @@ vid.addEventListener('loadedmetadata', () => {
 });
 vid.addEventListener('error', () => {
   if (!vFile) return;
-  $('#vMsg').textContent = 'This browser cannot decode the video (common with HEVC/H.265 MOV files). Convert it to H.264 MP4 first.';
+  $('#vMsg').textContent = 'Can’t decode this video. Convert to H.264 MP4 and try again.';
   $('#vGo').disabled = true;
 });
 ['vStart', 'vEnd', 'vCount'].forEach((id) => $('#' + id).addEventListener('input', vUpdate));
@@ -574,7 +574,7 @@ $('#export').onclick = async () => {
     const blob = await new Promise((r) => cv.toBlob(r, ext === 'png' ? 'image/png' : 'image/jpeg', 0.93));
     await deliver(blob, `timeslice-${st.mode}-${ow}x${oh}.${ext}`);
   } catch (err) {
-    status('Export failed: ' + ((err && err.message) || err) + ' (for very large images, try long edge 4096)');
+    status('Export failed: ' + ((err && err.message) || err));
   }
   busy = false; btn.disabled = false;
 };

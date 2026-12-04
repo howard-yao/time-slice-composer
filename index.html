@@ -4,51 +4,44 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Time Slice Composer</title>
-<meta name="description" content="Align photos shot from the same spot and blend them into one time-slice image with projectable, rotatable slice patterns, all in your browser.">
+<meta name="description" content="Align photos shot from the same spot and blend them into one time-slice image or looping GIF, in the browser.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header>
-  <h1>Time Slice Composer</h1>
-  <span class="sub">Photos from one spot → auto-align → slice through time with a projected pattern</span>
+<header class="top">
+  <span class="brand"><svg class="logo" viewBox="0 0 20 20" aria-hidden="true"><rect x="1.5" y="5.5" width="11" height="11" rx="2.5" fill="none" stroke="currentColor" stroke-width="2" opacity=".5"/><rect x="6.5" y="2.5" width="11" height="11" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>Time Slice Composer</span>
+  <a class="gh" href="https://github.com/howard-yao/time-slice-composer">GitHub</a>
 </header>
 <main>
 <div class="stage">
   <div class="wrap" id="wrap"><canvas id="view" width="4" height="3"></canvas><canvas id="ov" width="4" height="3"></canvas></div>
-  <div id="empty" hidden>Drop photos or a video here, or use “Add photos” / “From video” on the right</div>
-  <p class="note" id="demoNote">This is a generated demo: 12 frames from day to night, deliberately jittered, with the buildings already masked. Drop in your own photos to replace it.</p>
-  <p id="status" aria-live="polite"></p>
+  <div id="empty" hidden>Drop photos or a video here</div>
+  <p class="foot"><span id="status" aria-live="polite"></span><span class="note" id="demoNote">Demo frames. Drop in your own photos to replace them.</span></p>
 </div>
 
 <aside class="panel" id="panel" data-mode="rect">
   <section>
-    <h2>1 · Photos <small id="count"></small></h2>
-    <div class="seg">
+    <h2>Photos <small id="count"></small></h2>
+    <div class="seg acts">
       <label class="btn" for="file">Add photos</label>
       <input type="file" id="file" accept="image/*" multiple hidden>
-      <label class="btn" for="vfile">From video</label>
+      <label class="btn" for="vfile">Add video</label>
       <input type="file" id="vfile" accept="video/*" hidden>
-      <button class="btn" data-sort="name">By name</button>
-      <button class="btn" data-sort="time">By date</button>
-      <button class="btn" data-sort="rev">Reverse</button>
+      <button class="btn" id="demo">Demo</button>
+      <button class="btn" id="clear">Clear</button>
     </div>
-    <div class="seg"><button class="btn" id="demo">Load demo</button><button class="btn" id="clear">Clear</button></div>
+    <div class="seg"><span class="lbl">Sort</span><button class="btn sm" data-sort="name">Name</button><button class="btn sm" data-sort="time">Date</button><button class="btn sm" data-sort="rev">Reverse</button></div>
     <div class="fl" id="frames"></div>
-    <p class="hint">Checked photos are used, and list order is time order (↑↓ to reorder). The numbers on the right are alignment offsets in original pixels.</p>
+    <label class="chk"><input type="checkbox" id="align"> Auto-align</label>
   </section>
 
   <section>
-    <h2>2 · Align</h2>
-    <label class="chk"><input type="checkbox" id="align"> Auto-align (per-frame shift, black edges cropped)</label>
-  </section>
-
-  <section>
-    <h2>3 · Slice pattern</h2>
-    <div class="seg">
-      <button class="btn" data-mode-btn="rect">Rectangles</button>
-      <button class="btn" data-mode-btn="circle">Circles</button>
-      <button class="btn" data-mode-btn="linear">Stripes</button>
-      <button class="btn" data-mode-btn="angular">Wedges</button>
+    <h2>Pattern</h2>
+    <div class="tabs">
+      <button class="btn" data-mode-btn="rect">Rect</button>
+      <button class="btn" data-mode-btn="circle">Circle</button>
+      <button class="btn" data-mode-btn="linear">Stripe</button>
+      <button class="btn" data-mode-btn="angular">Wedge</button>
       <button class="btn" data-mode-btn="grid">Grid</button>
     </div>
     <div class="g-cont">
@@ -66,94 +59,92 @@
       <div class="row"><label for="rows">Rows</label><input type="range" id="rows" min="1" max="20" step="1"><output id="o-rows"></output></div>
       <div class="row"><label for="cols">Columns</label><input type="range" id="cols" min="1" max="20" step="1"><output id="o-cols"></output></div>
       <div class="row"><label for="order">Order</label><select id="order">
-        <option value="row">Row by row</option><option value="snake">Snake</option><option value="col">Column by column</option>
-        <option value="diag">Diagonal</option><option value="ring">Rings, outside in</option><option value="random">Random</option></select></div>
-      <button class="btn" id="shuffle" style="margin-top:4px">Reshuffle (random order)</button>
+        <option value="row">Rows</option><option value="snake">Snake</option><option value="col">Columns</option>
+        <option value="diag">Diagonal</option><option value="ring">Rings</option><option value="random">Random</option></select></div>
+      <div class="seg"><button class="btn sm" id="shuffle">Shuffle</button></div>
     </div>
     <div class="row"><label for="edge">Outside</label><select id="edge">
       <option value="mirror">Mirror</option><option value="repeat">Repeat</option><option value="clamp">Clamp</option></select></div>
-    <label class="chk"><input type="checkbox" id="rev"> Reverse time direction</label>
-    <div class="seg" style="margin-top:6px">
-      <button class="btn" data-preset="same">Demo look</button>
-      <button class="btn" data-preset="strips">Strips</button>
-      <button class="btn" data-preset="soft">Soft gradient</button>
-      <button class="btn" data-preset="grid">Grid collage</button>
-      <button class="btn" data-preset="clock">Clock</button>
+    <label class="chk"><input type="checkbox" id="rev"> Reverse time</label>
+    <div class="seg"><span class="lbl">Presets</span>
+      <button class="btn sm" data-preset="same">Demo</button>
+      <button class="btn sm" data-preset="strips">Strips</button>
+      <button class="btn sm" data-preset="soft">Soft</button>
+      <button class="btn sm" data-preset="grid">Grid</button>
+      <button class="btn sm" data-preset="clock">Clock</button>
     </div>
   </section>
 
   <section>
-    <h2>4 · Projection <small id="projState"></small></h2>
+    <h2>Projection <small id="projState"></small></h2>
     <div class="row"><label for="p-roll">Roll</label><input type="range" id="p-roll" min="-180" max="180" step="1"><output id="o-p-roll"></output></div>
     <div class="row"><label for="p-pitch">Pitch</label><input type="range" id="p-pitch" min="-80" max="80" step="1"><output id="o-p-pitch"></output></div>
     <div class="row"><label for="p-yaw">Yaw</label><input type="range" id="p-yaw" min="-80" max="80" step="1"><output id="o-p-yaw"></output></div>
     <div class="row"><label for="p-persp">Perspective</label><input type="range" id="p-persp" min="0" max="1.5" step="0.05"><output id="o-p-persp"></output></div>
     <div class="row"><label for="p-scale">Scale</label><input type="range" id="p-scale" min="0.2" max="4" step="0.05"><output id="o-p-scale"></output></div>
-    <div class="row"><label for="p-ox">Position X</label><input type="range" id="p-ox" min="-0.5" max="1.5" step="0.01"><output id="o-p-ox"></output></div>
-    <div class="row"><label for="p-oy">Position Y</label><input type="range" id="p-oy" min="-0.5" max="1.5" step="0.01"><output id="o-p-oy"></output></div>
-    <div class="seg" style="margin-top:6px">
-      <button class="btn" data-proj="reset">Reset</button>
-      <button class="btn" data-proj="tilt45">Tilt 45°</button>
-      <button class="btn" data-proj="ceiling">Ceiling</button>
-      <button class="btn" data-proj="floor">Floor</button>
-      <button class="btn" data-proj="wall">Side wall</button>
+    <div class="row"><label for="p-ox">Offset X</label><input type="range" id="p-ox" min="-0.5" max="1.5" step="0.01"><output id="o-p-ox"></output></div>
+    <div class="row"><label for="p-oy">Offset Y</label><input type="range" id="p-oy" min="-0.5" max="1.5" step="0.01"><output id="o-p-oy"></output></div>
+    <div class="seg">
+      <button class="btn sm" data-proj="reset">Reset</button>
+      <button class="btn sm" data-proj="tilt45">Tilt</button>
+      <button class="btn sm" data-proj="ceiling">Ceiling</button>
+      <button class="btn sm" data-proj="floor">Floor</button>
+      <button class="btn sm" data-proj="wall">Wall</button>
     </div>
-    <p class="hint">The pattern is drawn on a flat plane, which is rotated in 3D and projected back onto the image. You can also use “Drag corners” below to pull the plane’s corners directly.</p>
   </section>
 
   <section>
-    <h2>5 · Tools on the preview</h2>
-    <div class="seg">
-      <button class="btn" data-tool="center">Set center</button>
-      <button class="btn" data-tool="proj">Drag corners</button>
-      <button class="btn" data-tool="brush">Paint mask</button>
+    <h2>Tools</h2>
+    <div class="tabs">
+      <button class="btn" data-tool="center" title="Click the preview to move the pattern center">Center</button>
+      <button class="btn" data-tool="proj" title="Drag a corner, or drag inside the frame to move it">Corners</button>
+      <button class="btn" data-tool="brush" title="Painted areas are not sliced and come from one photo">Mask</button>
       <button class="btn" data-tool="erase">Erase</button>
     </div>
     <div class="row"><label for="brush">Brush</label><input type="range" id="brush" min="4" max="140" step="1"><output id="o-brush"></output></div>
-    <div class="row"><label for="base">Mask uses</label><select id="base"></select></div>
-    <label class="chk"><input type="checkbox" id="showMask"> Always show mask (pink)</label>
-    <div class="seg"><button class="btn" id="undo">Undo stroke</button><button class="btn" id="clearMask">Clear mask</button></div>
-    <p class="hint">Masked areas are not sliced: they come entirely from one photo, e.g. take every building from the night shot and slice only the sky. When dragging corners, grab a corner to move it, or drag inside the frame to move the whole plane.</p>
+    <div class="row"><label for="base">Mask from</label><select id="base"></select></div>
+    <label class="chk"><input type="checkbox" id="showMask"> Show mask</label>
+    <div class="seg"><button class="btn sm" id="undo">Undo</button><button class="btn sm" id="clearMask">Clear mask</button></div>
   </section>
 
   <section>
-    <h2>6 · Playback &amp; GIF <small id="animInfo"></small></h2>
-    <div class="seg"><button class="btn" id="play" aria-pressed="false">Play</button><button class="btn" id="animReset">Back to step 0</button></div>
+    <h2>Playback <small id="animInfo"></small></h2>
+    <div class="seg"><button class="btn" id="play" aria-pressed="false">Play</button><button class="btn" id="animReset">Reset</button></div>
     <div class="row"><label for="animFps">Speed</label><input type="range" id="animFps" min="1" max="30" step="1"><output id="o-animFps"></output></div>
-    <div class="row"><label for="animDir">Direction</label><select id="animDir"><option value="out">Ripple outward</option><option value="in">Ripple inward</option></select></div>
-    <div class="row"><label for="animLoop">Loop</label><select id="animLoop"><option value="pingpong">Ping-pong (seamless)</option><option value="loop">Wrap around</option></select></div>
-    <label class="chk"><input type="checkbox" id="animSmooth"> Smooth transitions between steps</label>
-    <p class="hint">Each step moves every slice on to the next photo, so time ripples outward (or inward) ring by ring. Ping-pong turns back at the last photo; wrap-around jumps from the last photo straight to the first. The mask stays still. Whatever step you pause on is what the still export below renders.</p>
-    <div class="two" style="margin:10px 0 8px"><select id="gifSize" aria-label="GIF size"><option value="480">Long edge 480</option><option value="720" selected>Long edge 720</option><option value="0">Preview size</option></select>
-      <label class="chk" style="margin:0"><input type="checkbox" id="gifDither" checked> Dither (less banding)</label></div>
-    <button class="btn pri" id="gifExport">Export GIF<span id="gifInfo"></span></button>
+    <div class="row"><label for="animDir">Direction</label><select id="animDir"><option value="out">Outward</option><option value="in">Inward</option></select></div>
+    <div class="row"><label for="animLoop">Loop</label><select id="animLoop"><option value="pingpong">Ping-pong</option><option value="loop">Wrap around</option></select></div>
+    <label class="chk"><input type="checkbox" id="animSmooth"> Smooth</label>
   </section>
 
   <section>
-    <h2>7 · Export</h2>
+    <h2>Export</h2>
     <div class="two">
-      <select id="exSize" aria-label="Export size"><option value="0">Original size</option><option value="4096">Long edge 4096</option><option value="2048">Long edge 2048</option></select>
+      <select id="exSize" aria-label="Image size"><option value="0">Full size</option><option value="4096">4096 px</option><option value="2048">2048 px</option></select>
       <select id="fmt" aria-label="Format"><option value="jpg">JPEG</option><option value="png">PNG</option></select>
     </div>
     <button class="btn pri" id="export">Export image</button>
-    <p class="hint">Export re-decodes every original photo and re-composites at full resolution, independent of the preview size. Everything runs locally in your browser; photos are never uploaded.</p>
+    <div class="two space">
+      <select id="gifSize" aria-label="GIF size"><option value="480">GIF 480 px</option><option value="720" selected>GIF 720 px</option><option value="0">GIF preview size</option></select>
+      <label class="chk"><input type="checkbox" id="gifDither" checked> Dither</label>
+    </div>
+    <button class="btn wide" id="gifExport">Export GIF<span id="gifInfo"></span></button>
   </section>
 </aside>
 </main>
+
 <dialog id="vdlg" aria-labelledby="vdlgT">
-  <h2 id="vdlgT">Extract frames from video <small id="vInfo"></small></h2>
+  <h2 id="vdlgT">Frames from video <small id="vInfo"></small></h2>
   <video id="vid" controls muted playsinline preload="auto"></video>
   <div class="vgrid">
-    <label for="vStart">Start</label><input type="number" id="vStart" min="0" step="0.1" inputmode="decimal"><button class="btn" type="button" id="vSetStart">Use current time</button>
-    <label for="vEnd">End</label><input type="number" id="vEnd" min="0" step="0.1" inputmode="decimal"><button class="btn" type="button" id="vSetEnd">Use current time</button>
+    <label for="vStart">Start</label><input type="number" id="vStart" min="0" step="0.1" inputmode="decimal"><button class="btn sm" type="button" id="vSetStart">Use current</button>
+    <label for="vEnd">End</label><input type="number" id="vEnd" min="0" step="0.1" inputmode="decimal"><button class="btn sm" type="button" id="vSetEnd">Use current</button>
     <label for="vCount">Frames</label><input type="number" id="vCount" min="2" max="255" step="1"><span id="vStep" class="hint"></span>
   </div>
-  <p class="hint">Frames are taken evenly between start and end (in seconds). Scrub the video to a moment, then click “Use current time”.</p>
-  <label class="chk"><input type="checkbox" id="vReplace" checked> Replace current photos (unchecked: append to the end)</label>
+  <label class="chk"><input type="checkbox" id="vReplace" checked> Replace current photos</label>
   <p id="vMsg" class="hint" aria-live="polite"></p>
   <div class="seg vbtns"><button class="btn" type="button" id="vCancel">Cancel</button><button class="btn pri" type="button" id="vGo">Extract</button></div>
 </dialog>
-<dialog id="dlg"><p style="margin:0 0 10px">If the download didn’t start, right-click or long-press the image and save it.</p><img id="dlgImg" alt="Exported image"><form method="dialog" style="margin-top:10px;text-align:right"><button class="btn">Close</button></form></dialog>
+<dialog id="dlg"><p class="hint">If the download didn’t start, right-click the image to save it.</p><img id="dlgImg" alt="Exported image"><form method="dialog" class="seg vbtns"><button class="btn">Close</button></form></dialog>
 <script type="module" src="src/main.js"></script>
 </body>
 </html>

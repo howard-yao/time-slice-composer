@@ -4,119 +4,146 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Time Slice Composer</title>
-<meta name="description" content="Align photos shot from the same spot and blend them into one time-slice image with projectable, rotatable slice patterns, all in your browser.">
+<meta name="description" content="Align photos shot from the same spot and blend them into one time-slice image or looping GIF, in the browser.">
 <style>
-/* VOICE: a quiet, professional darkroom tool where the photos are the star
-   IDEA: a stack of negatives on a light table, cut with a swappable, tiltable die
-   PICTURE: a large live preview with the projection frame, center cross and mask overlaid
-   COLOUR and TYPE: night-sky ink ground, dusk pink as the only accent; system UI font
-   LAYOUT: preview left, controls right; stacked on narrow screens */
-:root{color-scheme:light dark;--bg:light-dark(#eceef2,#0c1017);--panel:light-dark(#fff,#151b25);--ink:light-dark(#121722,#e4e9f1);--mute:light-dark(#5a6374,#8d98aa);--line:light-dark(#d8dce4,#253043);--acc:#ff4f86}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+/* Time Slice Composer — dark editor layout: preview on the left, settings sidebar on the right. */
+:root{color-scheme:dark;--bg:#111214;--panel:#18191c;--raise:#212226;--hover:#292b30;--line:#2a2c31;--ink:#e6e7e9;--soft:#c2c5cb;--mute:#868b93;--acc:#4fd1c5;--acc-ink:#08302c}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;overflow-x:clip}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;display:grid;grid-template-rows:auto minmax(0,1fr);background:var(--bg);color:var(--ink);font:13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 button,select,input{font:inherit;color:inherit}
-:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
-header{display:flex;gap:6px 14px;align-items:baseline;flex-wrap:wrap;padding:18px max(3vw,14px) 10px}
-h1{font-size:24px;line-height:1.1;margin:0;font-weight:700}
-.sub{color:var(--mute);font-size:14px}
-header a{margin-left:auto;color:var(--mute);font-size:14px}
-main{display:grid;grid-template-columns:minmax(0,1fr) 350px;gap:16px;padding:0 max(3vw,14px) 28px;align-items:start}
-.stage{position:sticky;top:12px;background:#05070b;border-radius:12px;padding:12px;display:grid;place-items:center;min-height:320px;gap:10px}
-.wrap{position:relative;display:inline-block;line-height:0}
-#view{display:block;max-width:100%;max-height:calc(100vh - 150px);border-radius:4px}
-#ov{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
-#empty{color:#9aa6b8;text-align:center;padding:60px 20px;font-size:16px}
-.note{margin:0;color:#9aa6b8;font-size:13px;text-align:center;line-height:1.5}
-#status{color:#cfd7e3;font-size:13px;min-height:1.5em;margin:0;text-align:center}
-.drag .stage{outline:3px dashed var(--acc);outline-offset:-6px}
-@media(max-width:880px){main{grid-template-columns:minmax(0,1fr)}.stage{position:static}#view{max-height:70vh}}
+.top{display:flex;align-items:center;justify-content:space-between;height:44px;padding:0 16px;border-bottom:1px solid var(--line)}
+.brand{display:inline-flex;align-items:center;gap:8px;font-weight:600;font-size:13.5px}
+.logo{width:18px;height:18px;color:var(--acc)}
+.gh{color:var(--mute);text-decoration:none;font-size:12px}
+.gh:hover{color:var(--ink)}
 
-.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
-.panel section{padding:14px 16px;border-top:1px solid var(--line)}
-.panel section:first-child{border-top:0}
-h2{font-size:14px;margin:0 0 10px;font-weight:650;display:flex;justify-content:space-between;gap:8px}
-h2 small{font-weight:400;color:var(--mute)}
-.row{display:grid;grid-template-columns:6.4em minmax(0,1fr) 3.6em;align-items:center;gap:8px;margin:4px 0;font-size:14px}
-.row output{text-align:right;font-variant-numeric:tabular-nums;color:var(--mute);white-space:nowrap}
+main{display:grid;grid-template-columns:minmax(0,1fr) 320px;min-height:0}
+
+/* preview */
+.stage{display:grid;grid-template-rows:minmax(0,1fr) auto;place-items:center;padding:20px 24px 14px;min-height:0;overflow:hidden}
+.wrap{position:relative;display:inline-block;line-height:0}
+#view{display:block;max-width:100%;max-height:calc(100vh - 124px);border-radius:2px;background:#1b1c1f}
+#ov{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
+#empty{width:min(620px,85%);padding:120px 20px;text-align:center;color:var(--mute);border:1px dashed #3a3d43;border-radius:6px}
+.foot{justify-self:stretch;display:flex;justify-content:space-between;gap:16px;margin:12px 0 0;font-size:12px;color:var(--mute)}
+#status{color:var(--soft);white-space:nowrap}
+.note{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.drag .stage{outline:1px dashed var(--acc);outline-offset:-10px}
+
+/* sidebar */
+.panel{background:var(--panel);border-left:1px solid var(--line);overflow-y:auto;min-height:0}
+.panel section{padding:14px 16px 12px;border-bottom:1px solid var(--line)}
+h2{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:0 0 10px;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--soft)}
+h2 small{font-size:11px;font-weight:400;letter-spacing:0;text-transform:none;color:var(--mute);font-variant-numeric:tabular-nums}
+.tag{color:var(--acc)}
+.row{display:grid;grid-template-columns:5.8em minmax(0,1fr) 3.2em;align-items:center;gap:8px;min-height:28px}
+.row label{color:var(--soft)}
+.row output{text-align:right;color:var(--mute);font-variant-numeric:tabular-nums;white-space:nowrap}
 .row select{grid-column:span 2}
-input[type=range]{width:100%;accent-color:var(--acc);height:28px}
-select{width:100%;min-height:34px;border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:4px 8px}
-.chk{display:flex;align-items:center;gap:8px;margin:6px 0;font-size:14px;min-height:30px}
-.chk input{width:18px;height:18px;accent-color:var(--acc)}
-.seg{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
-.btn{min-height:36px;padding:5px 11px;border:1px solid var(--line);background:transparent;border-radius:8px;cursor:pointer;font-size:14px;display:inline-flex;align-items:center}
-.btn:hover{border-color:var(--mute)}
-.btn[aria-pressed=true]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
-.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600;width:100%;min-height:44px;justify-content:center}
-.btn:disabled{opacity:.5;cursor:default}
-#gifInfo{font-weight:400;opacity:.85;margin-left:8px}
-.hint{color:var(--mute);font-size:13px;margin:6px 0 0}
-.tag{font-size:12px;color:var(--acc);font-weight:500}
-.fl{max-height:230px;overflow:auto;display:grid;gap:4px;margin-top:8px}
-.fr{display:grid;grid-template-columns:auto 48px minmax(0,1fr) auto 30px 30px;gap:6px;align-items:center;font-size:13px}
-.fr canvas{width:48px;height:auto;border-radius:3px;display:block}
-.fr .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.fr .sh{color:var(--mute);font-variant-numeric:tabular-nums;white-space:nowrap;font-size:12px}
-.fr button{min-height:30px;padding:0;border:1px solid var(--line);background:transparent;border-radius:6px;cursor:pointer}
+select{width:100%;height:28px;padding:0 6px;border:1px solid var(--line);border-radius:5px;background:var(--raise)}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:20px;background:transparent;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:2px;border-radius:2px;background:#3a3c42}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:12px;margin-top:-5px;border-radius:50%;background:var(--ink)}
+input[type=range]:hover::-webkit-slider-thumb,input[type=range]:focus-visible::-webkit-slider-thumb{background:var(--acc)}
+input[type=range]::-moz-range-track{height:2px;border-radius:2px;background:#3a3c42}
+input[type=range]::-moz-range-thumb{width:12px;height:12px;border:0;border-radius:50%;background:var(--ink)}
+.chk{display:flex;align-items:center;gap:8px;min-height:28px;color:var(--soft)}
+.chk input{width:14px;height:14px;margin:0;accent-color:var(--acc)}
+.seg{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 8px}
+.seg:last-child{margin-bottom:2px}
+.acts{flex-wrap:nowrap}
+.acts .btn{padding:0 9px}
+.lbl{color:var(--mute);font-size:12px;margin-right:2px}
+.btn{height:28px;padding:0 10px;border:1px solid var(--line);border-radius:5px;background:var(--raise);color:var(--ink);font-size:12.5px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap}
+.btn:hover{background:var(--hover);border-color:#383a40}
+.btn.sm{height:24px;padding:0 8px;font-size:12px}
+.btn[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#111}
+.btn.pri,.btn.wide{width:100%;height:32px}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:var(--acc-ink);font-weight:600}
+.btn.pri:hover{background:#43c1b6;border-color:#43c1b6}
+.btn:disabled{opacity:.45;cursor:default}
+#gifInfo{margin-left:6px;color:var(--mute);font-variant-numeric:tabular-nums}
+.tabs{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:2px;padding:2px;margin:0 0 10px;background:var(--bg);border:1px solid var(--line);border-radius:6px}
+.tabs .btn{height:24px;padding:0 4px;border:0;background:transparent;color:var(--soft)}
+.tabs .btn:hover{background:var(--raise)}
+.tabs .btn[aria-pressed=true]{background:#34363c;color:var(--ink)}
+.hint{margin:6px 0 0;color:var(--mute);font-size:12px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:0 0 8px;align-items:center}
+.space{margin-top:14px}
+.fl{max-height:200px;overflow:auto;display:grid;gap:3px;margin:2px 0 8px}
+.fr{display:grid;grid-template-columns:auto 40px minmax(0,1fr) auto 22px 22px;gap:6px;align-items:center;font-size:12px}
+.fr canvas{width:40px;height:auto;border-radius:2px;display:block}
+.fr .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--soft)}
+.fr .sh{color:var(--mute);font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.fr button{height:22px;padding:0;border:1px solid var(--line);border-radius:4px;background:var(--raise);color:var(--soft);cursor:pointer;font-size:11px}
+.fr button:disabled{opacity:.3}
+.fr input{margin:0;accent-color:var(--acc)}
 .g-center,.g-ang,.g-grid{display:none}
 #panel[data-mode=rect] .g-center,#panel[data-mode=circle] .g-center,#panel[data-mode=angular] .g-center,
 #panel[data-mode=linear] .g-ang,#panel[data-mode=angular] .g-ang,#panel[data-mode=grid] .g-grid{display:block}
 #panel[data-mode=grid] .g-cont{display:none}
-.two{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
-dialog{border:0;border-radius:12px;padding:14px;background:var(--panel);color:var(--ink);max-width:92vw}
-dialog img{display:block;max-width:86vw;max-height:72vh}
-#vdlg{width:min(760px,92vw)}
-#vdlg video{display:block;width:100%;max-height:48vh;background:#000;border-radius:8px;margin-bottom:10px}
-.vgrid{display:grid;grid-template-columns:3.8em minmax(0,1fr) auto;gap:8px;align-items:center;font-size:14px}
-.vgrid input{min-height:36px;width:100%;border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:4px 8px;font-size:16px}
-.vbtns{justify-content:flex-end;margin:8px 0 0}.vbtns .pri{width:auto;padding-inline:18px}
+
+/* dialogs */
+dialog{max-width:92vw;padding:16px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink)}
+dialog::backdrop{background:rgba(0,0,0,.62)}
+dialog img{display:block;max-width:86vw;max-height:72vh;margin-top:8px}
+#vdlg{width:min(720px,92vw)}
+#vdlg video{display:block;width:100%;max-height:46vh;margin-bottom:12px;background:#000;border-radius:4px}
+.vgrid{display:grid;grid-template-columns:4em minmax(0,1fr) auto;gap:6px 8px;align-items:center;margin-bottom:6px}
+.vgrid label{color:var(--soft)}
+.vgrid input{height:30px;width:100%;padding:0 8px;border:1px solid var(--line);border-radius:5px;background:var(--raise);font-variant-numeric:tabular-nums}
+.vbtns{justify-content:flex-end;margin:12px 0 0}
+.vbtns .pri{width:auto;padding:0 18px}
+
+@media (max-width:880px){
+  body{display:block;height:auto}
+  main{grid-template-columns:minmax(0,1fr)}
+  .stage{padding:12px}
+  #view{max-height:60vh}
+  .panel{border-left:0;border-top:1px solid var(--line);overflow:visible}
+}
 </style>
 </head>
 <body>
-<header>
-  <h1>Time Slice Composer</h1>
-  <span class="sub">Photos from one spot → auto-align → slice through time with a projected pattern</span>
+<header class="top">
+  <span class="brand"><svg class="logo" viewBox="0 0 20 20" aria-hidden="true"><rect x="1.5" y="5.5" width="11" height="11" rx="2.5" fill="none" stroke="currentColor" stroke-width="2" opacity=".5"/><rect x="6.5" y="2.5" width="11" height="11" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>Time Slice Composer</span>
+  <a class="gh" href="https://github.com/howard-yao/time-slice-composer">GitHub</a>
 </header>
 <main>
 <div class="stage">
   <div class="wrap" id="wrap"><canvas id="view" width="4" height="3"></canvas><canvas id="ov" width="4" height="3"></canvas></div>
-  <div id="empty" hidden>Drop photos or a video here, or use “Add photos” / “From video” on the right</div>
-  <p class="note" id="demoNote">This is a generated demo: 12 frames from day to night, deliberately jittered, with the buildings already masked. Drop in your own photos to replace it.</p>
-  <p id="status" aria-live="polite"></p>
+  <div id="empty" hidden>Drop photos or a video here</div>
+  <p class="foot"><span id="status" aria-live="polite"></span><span class="note" id="demoNote">Demo frames. Drop in your own photos to replace them.</span></p>
 </div>
 
 <aside class="panel" id="panel" data-mode="rect">
   <section>
-    <h2>1 · Photos <small id="count"></small></h2>
-    <div class="seg">
+    <h2>Photos <small id="count"></small></h2>
+    <div class="seg acts">
       <label class="btn" for="file">Add photos</label>
       <input type="file" id="file" accept="image/*" multiple hidden>
-      <label class="btn" for="vfile">From video</label>
+      <label class="btn" for="vfile">Add video</label>
       <input type="file" id="vfile" accept="video/*" hidden>
-      <button class="btn" data-sort="name">By name</button>
-      <button class="btn" data-sort="time">By date</button>
-      <button class="btn" data-sort="rev">Reverse</button>
+      <button class="btn" id="demo">Demo</button>
+      <button class="btn" id="clear">Clear</button>
     </div>
-    <div class="seg"><button class="btn" id="demo">Load demo</button><button class="btn" id="clear">Clear</button></div>
+    <div class="seg"><span class="lbl">Sort</span><button class="btn sm" data-sort="name">Name</button><button class="btn sm" data-sort="time">Date</button><button class="btn sm" data-sort="rev">Reverse</button></div>
     <div class="fl" id="frames"></div>
-    <p class="hint">Checked photos are used, and list order is time order (↑↓ to reorder). The numbers on the right are alignment offsets in original pixels.</p>
+    <label class="chk"><input type="checkbox" id="align"> Auto-align</label>
   </section>
 
   <section>
-    <h2>2 · Align</h2>
-    <label class="chk"><input type="checkbox" id="align"> Auto-align (per-frame shift, black edges cropped)</label>
-  </section>
-
-  <section>
-    <h2>3 · Slice pattern</h2>
-    <div class="seg">
-      <button class="btn" data-mode-btn="rect">Rectangles</button>
-      <button class="btn" data-mode-btn="circle">Circles</button>
-      <button class="btn" data-mode-btn="linear">Stripes</button>
-      <button class="btn" data-mode-btn="angular">Wedges</button>
+    <h2>Pattern</h2>
+    <div class="tabs">
+      <button class="btn" data-mode-btn="rect">Rect</button>
+      <button class="btn" data-mode-btn="circle">Circle</button>
+      <button class="btn" data-mode-btn="linear">Stripe</button>
+      <button class="btn" data-mode-btn="angular">Wedge</button>
       <button class="btn" data-mode-btn="grid">Grid</button>
     </div>
     <div class="g-cont">
@@ -134,94 +161,92 @@ dialog img{display:block;max-width:86vw;max-height:72vh}
       <div class="row"><label for="rows">Rows</label><input type="range" id="rows" min="1" max="20" step="1"><output id="o-rows"></output></div>
       <div class="row"><label for="cols">Columns</label><input type="range" id="cols" min="1" max="20" step="1"><output id="o-cols"></output></div>
       <div class="row"><label for="order">Order</label><select id="order">
-        <option value="row">Row by row</option><option value="snake">Snake</option><option value="col">Column by column</option>
-        <option value="diag">Diagonal</option><option value="ring">Rings, outside in</option><option value="random">Random</option></select></div>
-      <button class="btn" id="shuffle" style="margin-top:4px">Reshuffle (random order)</button>
+        <option value="row">Rows</option><option value="snake">Snake</option><option value="col">Columns</option>
+        <option value="diag">Diagonal</option><option value="ring">Rings</option><option value="random">Random</option></select></div>
+      <div class="seg"><button class="btn sm" id="shuffle">Shuffle</button></div>
     </div>
     <div class="row"><label for="edge">Outside</label><select id="edge">
       <option value="mirror">Mirror</option><option value="repeat">Repeat</option><option value="clamp">Clamp</option></select></div>
-    <label class="chk"><input type="checkbox" id="rev"> Reverse time direction</label>
-    <div class="seg" style="margin-top:6px">
-      <button class="btn" data-preset="same">Demo look</button>
-      <button class="btn" data-preset="strips">Strips</button>
-      <button class="btn" data-preset="soft">Soft gradient</button>
-      <button class="btn" data-preset="grid">Grid collage</button>
-      <button class="btn" data-preset="clock">Clock</button>
+    <label class="chk"><input type="checkbox" id="rev"> Reverse time</label>
+    <div class="seg"><span class="lbl">Presets</span>
+      <button class="btn sm" data-preset="same">Demo</button>
+      <button class="btn sm" data-preset="strips">Strips</button>
+      <button class="btn sm" data-preset="soft">Soft</button>
+      <button class="btn sm" data-preset="grid">Grid</button>
+      <button class="btn sm" data-preset="clock">Clock</button>
     </div>
   </section>
 
   <section>
-    <h2>4 · Projection <small id="projState"></small></h2>
+    <h2>Projection <small id="projState"></small></h2>
     <div class="row"><label for="p-roll">Roll</label><input type="range" id="p-roll" min="-180" max="180" step="1"><output id="o-p-roll"></output></div>
     <div class="row"><label for="p-pitch">Pitch</label><input type="range" id="p-pitch" min="-80" max="80" step="1"><output id="o-p-pitch"></output></div>
     <div class="row"><label for="p-yaw">Yaw</label><input type="range" id="p-yaw" min="-80" max="80" step="1"><output id="o-p-yaw"></output></div>
     <div class="row"><label for="p-persp">Perspective</label><input type="range" id="p-persp" min="0" max="1.5" step="0.05"><output id="o-p-persp"></output></div>
     <div class="row"><label for="p-scale">Scale</label><input type="range" id="p-scale" min="0.2" max="4" step="0.05"><output id="o-p-scale"></output></div>
-    <div class="row"><label for="p-ox">Position X</label><input type="range" id="p-ox" min="-0.5" max="1.5" step="0.01"><output id="o-p-ox"></output></div>
-    <div class="row"><label for="p-oy">Position Y</label><input type="range" id="p-oy" min="-0.5" max="1.5" step="0.01"><output id="o-p-oy"></output></div>
-    <div class="seg" style="margin-top:6px">
-      <button class="btn" data-proj="reset">Reset</button>
-      <button class="btn" data-proj="tilt45">Tilt 45°</button>
-      <button class="btn" data-proj="ceiling">Ceiling</button>
-      <button class="btn" data-proj="floor">Floor</button>
-      <button class="btn" data-proj="wall">Side wall</button>
+    <div class="row"><label for="p-ox">Offset X</label><input type="range" id="p-ox" min="-0.5" max="1.5" step="0.01"><output id="o-p-ox"></output></div>
+    <div class="row"><label for="p-oy">Offset Y</label><input type="range" id="p-oy" min="-0.5" max="1.5" step="0.01"><output id="o-p-oy"></output></div>
+    <div class="seg">
+      <button class="btn sm" data-proj="reset">Reset</button>
+      <button class="btn sm" data-proj="tilt45">Tilt</button>
+      <button class="btn sm" data-proj="ceiling">Ceiling</button>
+      <button class="btn sm" data-proj="floor">Floor</button>
+      <button class="btn sm" data-proj="wall">Wall</button>
     </div>
-    <p class="hint">The pattern is drawn on a flat plane, which is rotated in 3D and projected back onto the image. You can also use “Drag corners” below to pull the plane’s corners directly.</p>
   </section>
 
   <section>
-    <h2>5 · Tools on the preview</h2>
-    <div class="seg">
-      <button class="btn" data-tool="center">Set center</button>
-      <button class="btn" data-tool="proj">Drag corners</button>
-      <button class="btn" data-tool="brush">Paint mask</button>
+    <h2>Tools</h2>
+    <div class="tabs">
+      <button class="btn" data-tool="center" title="Click the preview to move the pattern center">Center</button>
+      <button class="btn" data-tool="proj" title="Drag a corner, or drag inside the frame to move it">Corners</button>
+      <button class="btn" data-tool="brush" title="Painted areas are not sliced and come from one photo">Mask</button>
       <button class="btn" data-tool="erase">Erase</button>
     </div>
     <div class="row"><label for="brush">Brush</label><input type="range" id="brush" min="4" max="140" step="1"><output id="o-brush"></output></div>
-    <div class="row"><label for="base">Mask uses</label><select id="base"></select></div>
-    <label class="chk"><input type="checkbox" id="showMask"> Always show mask (pink)</label>
-    <div class="seg"><button class="btn" id="undo">Undo stroke</button><button class="btn" id="clearMask">Clear mask</button></div>
-    <p class="hint">Masked areas are not sliced: they come entirely from one photo, e.g. take every building from the night shot and slice only the sky. When dragging corners, grab a corner to move it, or drag inside the frame to move the whole plane.</p>
+    <div class="row"><label for="base">Mask from</label><select id="base"></select></div>
+    <label class="chk"><input type="checkbox" id="showMask"> Show mask</label>
+    <div class="seg"><button class="btn sm" id="undo">Undo</button><button class="btn sm" id="clearMask">Clear mask</button></div>
   </section>
 
   <section>
-    <h2>6 · Playback &amp; GIF <small id="animInfo"></small></h2>
-    <div class="seg"><button class="btn" id="play" aria-pressed="false">Play</button><button class="btn" id="animReset">Back to step 0</button></div>
+    <h2>Playback <small id="animInfo"></small></h2>
+    <div class="seg"><button class="btn" id="play" aria-pressed="false">Play</button><button class="btn" id="animReset">Reset</button></div>
     <div class="row"><label for="animFps">Speed</label><input type="range" id="animFps" min="1" max="30" step="1"><output id="o-animFps"></output></div>
-    <div class="row"><label for="animDir">Direction</label><select id="animDir"><option value="out">Ripple outward</option><option value="in">Ripple inward</option></select></div>
-    <div class="row"><label for="animLoop">Loop</label><select id="animLoop"><option value="pingpong">Ping-pong (seamless)</option><option value="loop">Wrap around</option></select></div>
-    <label class="chk"><input type="checkbox" id="animSmooth"> Smooth transitions between steps</label>
-    <p class="hint">Each step moves every slice on to the next photo, so time ripples outward (or inward) ring by ring. Ping-pong turns back at the last photo; wrap-around jumps from the last photo straight to the first. The mask stays still. Whatever step you pause on is what the still export below renders.</p>
-    <div class="two" style="margin:10px 0 8px"><select id="gifSize" aria-label="GIF size"><option value="480">Long edge 480</option><option value="720" selected>Long edge 720</option><option value="0">Preview size</option></select>
-      <label class="chk" style="margin:0"><input type="checkbox" id="gifDither" checked> Dither (less banding)</label></div>
-    <button class="btn pri" id="gifExport">Export GIF<span id="gifInfo"></span></button>
+    <div class="row"><label for="animDir">Direction</label><select id="animDir"><option value="out">Outward</option><option value="in">Inward</option></select></div>
+    <div class="row"><label for="animLoop">Loop</label><select id="animLoop"><option value="pingpong">Ping-pong</option><option value="loop">Wrap around</option></select></div>
+    <label class="chk"><input type="checkbox" id="animSmooth"> Smooth</label>
   </section>
 
   <section>
-    <h2>7 · Export</h2>
+    <h2>Export</h2>
     <div class="two">
-      <select id="exSize" aria-label="Export size"><option value="0">Original size</option><option value="4096">Long edge 4096</option><option value="2048">Long edge 2048</option></select>
+      <select id="exSize" aria-label="Image size"><option value="0">Full size</option><option value="4096">4096 px</option><option value="2048">2048 px</option></select>
       <select id="fmt" aria-label="Format"><option value="jpg">JPEG</option><option value="png">PNG</option></select>
     </div>
     <button class="btn pri" id="export">Export image</button>
-    <p class="hint">Export re-decodes every original photo and re-composites at full resolution, independent of the preview size. Everything runs locally in your browser; photos are never uploaded.</p>
+    <div class="two space">
+      <select id="gifSize" aria-label="GIF size"><option value="480">GIF 480 px</option><option value="720" selected>GIF 720 px</option><option value="0">GIF preview size</option></select>
+      <label class="chk"><input type="checkbox" id="gifDither" checked> Dither</label>
+    </div>
+    <button class="btn wide" id="gifExport">Export GIF<span id="gifInfo"></span></button>
   </section>
 </aside>
 </main>
+
 <dialog id="vdlg" aria-labelledby="vdlgT">
-  <h2 id="vdlgT">Extract frames from video <small id="vInfo"></small></h2>
+  <h2 id="vdlgT">Frames from video <small id="vInfo"></small></h2>
   <video id="vid" controls muted playsinline preload="auto"></video>
   <div class="vgrid">
-    <label for="vStart">Start</label><input type="number" id="vStart" min="0" step="0.1" inputmode="decimal"><button class="btn" type="button" id="vSetStart">Use current time</button>
-    <label for="vEnd">End</label><input type="number" id="vEnd" min="0" step="0.1" inputmode="decimal"><button class="btn" type="button" id="vSetEnd">Use current time</button>
+    <label for="vStart">Start</label><input type="number" id="vStart" min="0" step="0.1" inputmode="decimal"><button class="btn sm" type="button" id="vSetStart">Use current</button>
+    <label for="vEnd">End</label><input type="number" id="vEnd" min="0" step="0.1" inputmode="decimal"><button class="btn sm" type="button" id="vSetEnd">Use current</button>
     <label for="vCount">Frames</label><input type="number" id="vCount" min="2" max="255" step="1"><span id="vStep" class="hint"></span>
   </div>
-  <p class="hint">Frames are taken evenly between start and end (in seconds). Scrub the video to a moment, then click “Use current time”.</p>
-  <label class="chk"><input type="checkbox" id="vReplace" checked> Replace current photos (unchecked: append to the end)</label>
+  <label class="chk"><input type="checkbox" id="vReplace" checked> Replace current photos</label>
   <p id="vMsg" class="hint" aria-live="polite"></p>
   <div class="seg vbtns"><button class="btn" type="button" id="vCancel">Cancel</button><button class="btn pri" type="button" id="vGo">Extract</button></div>
 </dialog>
-<dialog id="dlg"><p style="margin:0 0 10px">If the download didn’t start, right-click or long-press the image and save it.</p><img id="dlgImg" alt="Exported image"><form method="dialog" style="margin-top:10px;text-align:right"><button class="btn">Close</button></form></dialog>
+<dialog id="dlg"><p class="hint">If the download didn’t start, right-click the image to save it.</p><img id="dlgImg" alt="Exported image"><form method="dialog" class="seg vbtns"><button class="btn">Close</button></form></dialog>
 <script type="module">
 // ---- src/projection.js ----
 // 2D projection: maps the unit square of "pattern space" (0..1, 0..1) onto any quadrilateral in the image.
@@ -598,7 +623,7 @@ function makeDemoScene(W = 1200, H = 900, N = 12) {
   }
   const paintMask = (ctx, scale) => {
     ctx.save(); ctx.scale(scale, scale); ctx.translate(first.ox, first.oy);
-    ctx.fillStyle = 'rgb(255,79,134)';
+    ctx.fillStyle = 'rgb(69,207,198)';
     for (const b of bl) ctx.fillRect(b.x, H - b.h, b.w, b.h + 40);
     ctx.fillRect(-40, H - 50, W + 80, 90);
     ctx.restore();
@@ -817,7 +842,7 @@ async function addFiles(list) {
     if (bmp.close) bmp.close();
     await tick();
   }
-  if (bad) status(`${bad} file(s) could not be decoded (probably HEIC — convert to JPEG first)`);
+  if (bad) status(`${bad} file(s) could not be decoded (HEIC? convert to JPEG)`);
   frames.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   st.n = Math.min(64, Math.max(2, frames.length));
   syncInputs();
@@ -852,7 +877,7 @@ function computeCrop() {
     x0 = Math.max(x0, -f.s.x); x1 = Math.min(x1, 1 - f.s.x);
     y0 = Math.max(y0, -f.s.y); y1 = Math.min(y1, 1 - f.s.y);
   }
-  if (x1 - x0 < 0.3 || y1 - y0 < 0.3) { status('Alignment offsets are very large, so it may have failed. Try turning auto-align off.'); x0 = y0 = 0; x1 = y1 = 1; }
+  if (x1 - x0 < 0.3 || y1 - y0 < 0.3) { status('Alignment looks off. Try turning auto-align off.'); x0 = y0 = 0; x1 = y1 = 1; }
   crop = { x0, y0, x1, y1 };
 }
 function rebuildAligned() {
@@ -962,8 +987,8 @@ function setPlaying(on) {
 }
 function animInfo() {
   const m = active().length, P = animPeriod();
-  $('#animInfo').textContent = m > 1 ? `${P} steps per loop · ${(P / st.animFps).toFixed(1)} s` : '';
-  $('#gifInfo').textContent = m > 1 ? `· ${P * gifSub()} frames` : '';
+  $('#animInfo').textContent = m > 1 ? `${P} steps · ${(P / st.animFps).toFixed(1)}s` : '';
+  $('#gifInfo').textContent = m > 1 ? `${P * gifSub()} frames` : '';
 }
 $('#play').onclick = () => setPlaying(!playing);
 $('#animReset').onclick = () => { animPhase = 0; paint(); };
@@ -1004,7 +1029,7 @@ function drawOverlay() {
   if (st.tool === 'proj') {
     q.forEach(([x, y]) => {
       octx.beginPath(); octx.arc(x, y, 8 * k, 0, 7);
-      octx.fillStyle = '#ff4f86'; octx.fill(); octx.lineWidth = 2 * k; octx.strokeStyle = '#fff'; octx.stroke();
+      octx.fillStyle = '#45cfc6'; octx.fill(); octx.lineWidth = 2 * k; octx.strokeStyle = '#fff'; octx.stroke();
     });
   }
   if (['rect', 'circle', 'angular'].includes(st.mode)) {
@@ -1034,7 +1059,7 @@ function dab(p) {
   const m = toMask(p), r = (st.brush * (crop.x1 - crop.x0) * PW) / OW;
   mctx.globalCompositeOperation = st.tool === 'erase' ? 'destination-out' : 'source-over';
   const g = mctx.createRadialGradient(m.x, m.y, 0, m.x, m.y, r);
-  g.addColorStop(0, 'rgba(255,79,134,1)'); g.addColorStop(0.65, 'rgba(255,79,134,.95)'); g.addColorStop(1, 'rgba(255,79,134,0)');
+  g.addColorStop(0, 'rgba(69,207,198,1)'); g.addColorStop(0.65, 'rgba(69,207,198,.95)'); g.addColorStop(1, 'rgba(69,207,198,0)');
   mctx.fillStyle = g; mctx.beginPath(); mctx.arc(m.x, m.y, r, 0, 7); mctx.fill();
   mctx.globalCompositeOperation = 'source-over';
   if (st.tool !== 'erase') maskEmpty = false;
@@ -1107,7 +1132,7 @@ function listFrames() {
     row.append(cb, th, nm, sh, up, dn);
     L.append(row);
   });
-  $('#count').textContent = frames.length ? `${active().length}/${frames.length} in use` : 'No photos yet';
+  $('#count').textContent = frames.length ? `${active().length}/${frames.length}` : '';
   const sel = $('#base');
   sel.textContent = '';
   const o0 = document.createElement('option'); o0.value = '-1'; o0.textContent = 'Last active photo'; sel.append(o0);
@@ -1121,7 +1146,7 @@ const KEYS = ['n', 'cx', 'cy', 'ang', 'feather', 'rev', 'rows', 'cols', 'order',
 const PKEYS = ['roll', 'pitch', 'yaw', 'persp', 'scale', 'ox', 'oy'];
 const fmt = (k, v) => (['cx', 'cy', 'feather', 'ox', 'oy'].includes(k) ? Math.round(v * 100) + '%'
   : ['ang', 'roll', 'pitch', 'yaw'].includes(k) ? v + '°' : k === 'brush' ? v + 'px' : k === 'animFps' ? v + '/s' : k === 'scale' ? (+v).toFixed(2) + '×' : String(v));
-function syncProjLabel() { $('#projState').innerHTML = st.proj.quad ? '<span class="tag">custom corners</span>' : ''; }
+function syncProjLabel() { $('#projState').innerHTML = st.proj.quad ? '<span class="tag">custom</span>' : ''; }
 function syncInputs() {
   for (const k of KEYS) {
     const el = $('#' + k); if (!el) continue;
@@ -1232,7 +1257,7 @@ vid.addEventListener('loadedmetadata', () => {
 });
 vid.addEventListener('error', () => {
   if (!vFile) return;
-  $('#vMsg').textContent = 'This browser cannot decode the video (common with HEVC/H.265 MOV files). Convert it to H.264 MP4 first.';
+  $('#vMsg').textContent = 'Can’t decode this video. Convert to H.264 MP4 and try again.';
   $('#vGo').disabled = true;
 });
 ['vStart', 'vEnd', 'vCount'].forEach((id) => $('#' + id).addEventListener('input', vUpdate));
@@ -1329,7 +1354,7 @@ $('#export').onclick = async () => {
     const blob = await new Promise((r) => cv.toBlob(r, ext === 'png' ? 'image/png' : 'image/jpeg', 0.93));
     await deliver(blob, `timeslice-${st.mode}-${ow}x${oh}.${ext}`);
   } catch (err) {
-    status('Export failed: ' + ((err && err.message) || err) + ' (for very large images, try long edge 4096)');
+    status('Export failed: ' + ((err && err.message) || err));
   }
   busy = false; btn.disabled = false;
 };

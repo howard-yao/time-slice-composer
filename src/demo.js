@@ -60,7 +60,7 @@ export function makeDemoScene(W = 1200, H = 900, N = 12) {
   }
   const paintMask = (ctx, scale) => {
     ctx.save(); ctx.scale(scale, scale); ctx.translate(first.ox, first.oy);
-    ctx.fillStyle = 'rgb(255,79,134)';
+    ctx.fillStyle = 'rgb(69,207,198)';
     for (const b of bl) ctx.fillRect(b.x, H - b.h, b.w, b.h + 40);
     ctx.fillRect(-40, H - 50, W + 80, 90);
     ctx.restore();
