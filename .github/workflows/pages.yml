@@ -28,8 +28,10 @@ jobs:
       - run: npm test
       - run: npm run build
       - uses: actions/configure-pages@v5
+      # Publish only the bundled single file, so HTML, CSS and JS always come from the same build
+      - run: mkdir -p _site && cp dist/time-slice.html _site/index.html && touch _site/.nojekyll
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: .
+          path: _site
       - id: deployment
         uses: actions/deploy-pages@v4

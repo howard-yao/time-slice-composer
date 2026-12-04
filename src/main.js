@@ -364,16 +364,18 @@ function listFrames() {
 /* ---------- Settings bindings ---------- */
 const KEYS = ['n', 'cx', 'cy', 'ang', 'feather', 'rev', 'rows', 'cols', 'order', 'edge', 'align', 'brush', 'showMask', 'base', 'animFps', 'animDir', 'animLoop', 'animSmooth'];
 const PKEYS = ['roll', 'pitch', 'yaw', 'persp', 'scale', 'ox', 'oy'];
-const fmt = (k, v) => (['cx', 'cy', 'feather', 'ox', 'oy'].includes(k) ? Math.round(v * 100) + '%'
-  : ['ang', 'roll', 'pitch', 'yaw'].includes(k) ? v + '°' : k === 'brush' ? v + 'px' : k === 'animFps' ? v + '/s' : k === 'scale' ? (+v).toFixed(2) + '×' : String(v));
+// Number boxes next to the sliders show values in display units (percent keys as 0..100)
+const PCT = ['cx', 'cy', 'feather', 'ox', 'oy'];
+const disp = (k, v) => (PCT.includes(k) ? String(Math.round(v * 100)) : k === 'scale' ? (+v).toFixed(2) : String(+(+v).toFixed(2)));
+const setBox = (box, k, v) => { if (box && document.activeElement !== box) box.value = disp(k, v); };
 function syncProjLabel() { $('#projState').innerHTML = st.proj.quad ? '<span class="tag">custom</span>' : ''; }
 function syncInputs() {
   for (const k of KEYS) {
     const el = $('#' + k); if (!el) continue;
     if (el.type === 'checkbox') el.checked = !!st[k]; else if (k !== 'base') el.value = st[k];
-    const o = $('#o-' + k); if (o) o.textContent = fmt(k, st[k]);
+    setBox($('#o-' + k), k, st[k]);
   }
-  for (const k of PKEYS) { $('#p-' + k).value = st.proj[k]; $('#o-p-' + k).textContent = fmt(k, st.proj[k]); }
+  for (const k of PKEYS) { $('#p-' + k).value = st.proj[k]; setBox($('#o-p-' + k), k, st.proj[k]); }
   $('#panel').dataset.mode = st.mode;
   $$('[data-mode-btn]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.modeBtn === st.mode)));
   $$('[data-tool]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tool === st.tool)));
@@ -392,6 +394,36 @@ for (const k of KEYS) {
 for (const k of PKEYS) {
   $('#p-' + k).addEventListener('input', (e) => { st.proj[k] = +e.target.value; st.proj.quad = null; syncInputs(); schedule(); });
 }
+// Typing a value: Enter or blur commits; ↑/↓ nudge by one slider step (Shift = ×10); junk reverts
+function bindNumBox(k, proj) {
+  const range = $('#' + (proj ? 'p-' : '') + k), box = $('#o-' + (proj ? 'p-' : '') + k);
+  if (!range || !box) return;
+  const commit = (raw) => {
+    let v = parseFloat(String(raw).replace(',', '.'));
+    if (Number.isFinite(v)) {
+      if (PCT.includes(k)) v /= 100;
+      v = Math.min(+range.max, Math.max(+range.min, v));
+      if (+range.step >= 1) v = Math.round(v);
+      if (proj) { st.proj[k] = v; st.proj.quad = null; } else st[k] = v;
+      syncInputs();
+      if (k === 'brush') drawOverlay(); else schedule();
+    }
+    box.value = disp(k, proj ? st.proj[k] : st[k]);
+  };
+  box.addEventListener('focus', () => box.select());
+  box.addEventListener('change', () => commit(box.value));
+  box.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { box.blur(); return; }
+    if (e.key === 'Escape') { box.value = disp(k, proj ? st.proj[k] : st[k]); box.blur(); return; }
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    e.preventDefault();
+    const step = +range.step * (PCT.includes(k) ? 100 : 1) * (e.shiftKey ? 10 : 1) * (e.key === 'ArrowUp' ? 1 : -1);
+    commit((parseFloat(box.value) || 0) + step);
+    box.select();
+  });
+}
+KEYS.forEach((k) => bindNumBox(k, false));
+PKEYS.forEach((k) => bindNumBox(k, true));
 const PROJ_PRESETS = {
   reset: {},
   tilt45: { roll: 45, scale: 1.6 },

@@ -45,19 +45,19 @@
       <button class="btn" data-mode-btn="grid">Grid</button>
     </div>
     <div class="g-cont">
-      <div class="row"><label for="n">Slices</label><input type="range" id="n" min="2" max="64" step="1"><output id="o-n"></output></div>
-      <div class="row"><label for="feather">Feather</label><input type="range" id="feather" min="0" max="1" step="0.05"><output id="o-feather"></output></div>
+      <div class="row"><label for="n">Slices</label><input type="range" id="n" min="2" max="64" step="1"><span class="nv" data-u=""><input class="num" id="o-n" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Slices value"></span></div>
+      <div class="row"><label for="feather">Feather</label><input type="range" id="feather" min="0" max="1" step="0.05"><span class="nv" data-u="%"><input class="num" id="o-feather" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Feather value"></span></div>
     </div>
     <div class="g-center">
-      <div class="row"><label for="cx">Center X</label><input type="range" id="cx" min="0" max="1" step="0.01"><output id="o-cx"></output></div>
-      <div class="row"><label for="cy">Center Y</label><input type="range" id="cy" min="0" max="1" step="0.01"><output id="o-cy"></output></div>
+      <div class="row"><label for="cx">Center X</label><input type="range" id="cx" min="0" max="1" step="0.01"><span class="nv" data-u="%"><input class="num" id="o-cx" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Center X value"></span></div>
+      <div class="row"><label for="cy">Center Y</label><input type="range" id="cy" min="0" max="1" step="0.01"><span class="nv" data-u="%"><input class="num" id="o-cy" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Center Y value"></span></div>
     </div>
     <div class="g-ang">
-      <div class="row"><label for="ang">Angle</label><input type="range" id="ang" min="0" max="360" step="1"><output id="o-ang"></output></div>
+      <div class="row"><label for="ang">Angle</label><input type="range" id="ang" min="0" max="360" step="1"><span class="nv" data-u="°"><input class="num" id="o-ang" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Angle value"></span></div>
     </div>
     <div class="g-grid">
-      <div class="row"><label for="rows">Rows</label><input type="range" id="rows" min="1" max="20" step="1"><output id="o-rows"></output></div>
-      <div class="row"><label for="cols">Columns</label><input type="range" id="cols" min="1" max="20" step="1"><output id="o-cols"></output></div>
+      <div class="row"><label for="rows">Rows</label><input type="range" id="rows" min="1" max="20" step="1"><span class="nv" data-u=""><input class="num" id="o-rows" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Rows value"></span></div>
+      <div class="row"><label for="cols">Columns</label><input type="range" id="cols" min="1" max="20" step="1"><span class="nv" data-u=""><input class="num" id="o-cols" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Columns value"></span></div>
       <div class="row"><label for="order">Order</label><select id="order">
         <option value="row">Rows</option><option value="snake">Snake</option><option value="col">Columns</option>
         <option value="diag">Diagonal</option><option value="ring">Rings</option><option value="random">Random</option></select></div>
@@ -77,13 +77,13 @@
 
   <section>
     <h2>Projection <small id="projState"></small></h2>
-    <div class="row"><label for="p-roll">Roll</label><input type="range" id="p-roll" min="-180" max="180" step="1"><output id="o-p-roll"></output></div>
-    <div class="row"><label for="p-pitch">Pitch</label><input type="range" id="p-pitch" min="-80" max="80" step="1"><output id="o-p-pitch"></output></div>
-    <div class="row"><label for="p-yaw">Yaw</label><input type="range" id="p-yaw" min="-80" max="80" step="1"><output id="o-p-yaw"></output></div>
-    <div class="row"><label for="p-persp">Perspective</label><input type="range" id="p-persp" min="0" max="1.5" step="0.05"><output id="o-p-persp"></output></div>
-    <div class="row"><label for="p-scale">Scale</label><input type="range" id="p-scale" min="0.2" max="4" step="0.05"><output id="o-p-scale"></output></div>
-    <div class="row"><label for="p-ox">Offset X</label><input type="range" id="p-ox" min="-0.5" max="1.5" step="0.01"><output id="o-p-ox"></output></div>
-    <div class="row"><label for="p-oy">Offset Y</label><input type="range" id="p-oy" min="-0.5" max="1.5" step="0.01"><output id="o-p-oy"></output></div>
+    <div class="row"><label for="p-roll">Roll</label><input type="range" id="p-roll" min="-180" max="180" step="1"><span class="nv" data-u="°"><input class="num" id="o-p-roll" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Roll value"></span></div>
+    <div class="row"><label for="p-pitch">Pitch</label><input type="range" id="p-pitch" min="-80" max="80" step="1"><span class="nv" data-u="°"><input class="num" id="o-p-pitch" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Pitch value"></span></div>
+    <div class="row"><label for="p-yaw">Yaw</label><input type="range" id="p-yaw" min="-80" max="80" step="1"><span class="nv" data-u="°"><input class="num" id="o-p-yaw" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Yaw value"></span></div>
+    <div class="row"><label for="p-persp">Perspective</label><input type="range" id="p-persp" min="0" max="1.5" step="0.05"><span class="nv" data-u=""><input class="num" id="o-p-persp" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Perspective value"></span></div>
+    <div class="row"><label for="p-scale">Scale</label><input type="range" id="p-scale" min="0.2" max="4" step="0.05"><span class="nv" data-u="×"><input class="num" id="o-p-scale" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Scale value"></span></div>
+    <div class="row"><label for="p-ox">Offset X</label><input type="range" id="p-ox" min="-0.5" max="1.5" step="0.01"><span class="nv" data-u="%"><input class="num" id="o-p-ox" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Offset X value"></span></div>
+    <div class="row"><label for="p-oy">Offset Y</label><input type="range" id="p-oy" min="-0.5" max="1.5" step="0.01"><span class="nv" data-u="%"><input class="num" id="o-p-oy" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Offset Y value"></span></div>
     <div class="seg">
       <button class="btn sm" data-proj="reset">Reset</button>
       <button class="btn sm" data-proj="tilt45">Tilt</button>
@@ -101,7 +101,7 @@
       <button class="btn" data-tool="brush" title="Painted areas are not sliced and come from one photo">Mask</button>
       <button class="btn" data-tool="erase">Erase</button>
     </div>
-    <div class="row"><label for="brush">Brush</label><input type="range" id="brush" min="4" max="140" step="1"><output id="o-brush"></output></div>
+    <div class="row"><label for="brush">Brush</label><input type="range" id="brush" min="4" max="140" step="1"><span class="nv" data-u="px"><input class="num" id="o-brush" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Brush value"></span></div>
     <div class="row"><label for="base">Mask from</label><select id="base"></select></div>
     <label class="chk"><input type="checkbox" id="showMask"> Show mask</label>
     <div class="seg"><button class="btn sm" id="undo">Undo</button><button class="btn sm" id="clearMask">Clear mask</button></div>
@@ -110,7 +110,7 @@
   <section>
     <h2>Playback <small id="animInfo"></small></h2>
     <div class="seg"><button class="btn" id="play" aria-pressed="false">Play</button><button class="btn" id="animReset">Reset</button></div>
-    <div class="row"><label for="animFps">Speed</label><input type="range" id="animFps" min="1" max="30" step="1"><output id="o-animFps"></output></div>
+    <div class="row"><label for="animFps">Speed</label><input type="range" id="animFps" min="1" max="30" step="1"><span class="nv" data-u="/s"><input class="num" id="o-animFps" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Speed value"></span></div>
     <div class="row"><label for="animDir">Direction</label><select id="animDir"><option value="out">Outward</option><option value="in">Inward</option></select></div>
     <div class="row"><label for="animLoop">Loop</label><select id="animLoop"><option value="pingpong">Ping-pong</option><option value="loop">Wrap around</option></select></div>
     <label class="chk"><input type="checkbox" id="animSmooth"> Smooth</label>
