@@ -9,7 +9,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => readFileSync(join(root, p), 'utf8');
 
 // Dependency order: modules that others depend on come first
-const ORDER = ['projection.js', 'slicer.js', 'align.js', 'demo.js', 'gif.js', 'main.js'];
+const ORDER = ['projection.js', 'slicer.js', 'align.js', 'ecc.js', 'demo.js', 'gif.js', 'main.js'];
 const js = ORDER.map((f) => {
   const src = read(`src/${f}`)
     .replace(/^import\s[^;]+;\s*$/gm, '')

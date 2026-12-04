@@ -43,3 +43,15 @@ test('the grid mirrors outside the projected plane', () => {
   const L = buildLabels(w, h, { act: [0, 1, 2, 3], mode: 'grid', rows: 1, cols: 4, order: 'row', edge: 'mirror', Hi: invert3(H) });
   assert.deepEqual([...L.A], [0, 1, 2, 3, 3, 2, 1, 0]);
 });
+
+test('circle and rotated grid edges are anti-aliased; flat areas are not blended', () => {
+  const w = 64, h = 64, act = [0, 1, 2, 3];
+  const L = buildLabels(w, h, { act, mode: 'circle', n: 4, cx: 0.5, cy: 0.5, edge: 'clamp' });
+  const blended = [...L.WB].filter((v) => v > 0 && v < 255).length;
+  assert.ok(blended > 40, `blended edge pixels: ${blended}`);
+  assert.equal(L.WB[32 * w + 32], 0, 'center pixel is pure');
+  for (let p = 0; p < w * h; p++) if (L.WB[p]) assert.notEqual(L.A[p], L.B[p]);
+  const r = Math.PI / 7, Hi = invert3(homographyFromQuad([[0, 0], [w, 0], [w, h], [0, h]].map(([x, y]) => [w / 2 + (x - w / 2) * Math.cos(r) - (y - h / 2) * Math.sin(r), h / 2 + (x - w / 2) * Math.sin(r) + (y - h / 2) * Math.cos(r)])));
+  const G = buildLabels(w, h, { act, mode: 'grid', rows: 4, cols: 4, order: 'row', edge: 'mirror', Hi });
+  assert.ok([...G.WB].filter((v) => v > 0).length > 40, 'rotated grid edges blended');
+});

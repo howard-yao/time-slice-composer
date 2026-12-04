@@ -91,6 +91,9 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border:0;border-radiu
 #panel[data-mode=rect] .g-center,#panel[data-mode=circle] .g-center,#panel[data-mode=angular] .g-center,
 #panel[data-mode=linear] .g-ang,#panel[data-mode=angular] .g-ang,#panel[data-mode=grid] .g-grid{display:block}
 #panel[data-mode=grid] .g-cont{display:none}
+.g-pts{display:none}#panel[data-tool=points] .g-pts{display:block}#panel[data-tool=points] .g-mask{display:none}
+.stepper{flex-wrap:nowrap}#ptInfo{flex:1;text-align:center;color:var(--soft);font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.fr.cur{background:var(--raise);border-radius:4px}.fr.pick .nm{cursor:pointer}
 
 /* dialogs */
 dialog{max-width:92vw;padding:16px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink)}
@@ -138,7 +141,7 @@ dialog img{display:block;max-width:86vw;max-height:72vh;margin-top:8px}
     </div>
     <div class="seg"><span class="lbl">Sort</span><button class="btn sm" data-sort="name">Name</button><button class="btn sm" data-sort="time">Date</button><button class="btn sm" data-sort="rev">Reverse</button></div>
     <div class="fl" id="frames"></div>
-    <label class="chk"><input type="checkbox" id="align"> Auto-align</label>
+    <div class="row"><label for="alignModel">Align</label><select id="alignModel"><option value="off">Off</option><option value="shift">Shift</option><option value="similarity">Rotate + scale</option><option value="homography">Perspective</option><option value="pts">Points (rotate + scale)</option><option value="ptsh">Points (perspective)</option></select></div>
   </section>
 
   <section>
@@ -206,11 +209,18 @@ dialog img{display:block;max-width:86vw;max-height:72vh;margin-top:8px}
       <button class="btn" data-tool="proj" title="Drag a corner, or drag inside the frame to move it">Corners</button>
       <button class="btn" data-tool="brush" title="Painted areas are not sliced and come from one photo">Mask</button>
       <button class="btn" data-tool="erase">Erase</button>
+      <button class="btn" data-tool="points" title="Click the reference frame to add a point · drag to fix · Alt-click to delete">Points</button>
     </div>
+    <div class="g-pts">
+      <div class="seg stepper"><button class="btn sm" id="ptPrev" aria-label="Previous frame">◀</button><span id="ptInfo"></span><button class="btn sm" id="ptNext" aria-label="Next frame">▶</button></div>
+      <div class="seg"><button class="btn sm" id="ptTrack">Re-track</button><button class="btn sm" id="ptClear">Clear points</button></div>
+    </div>
+    <div class="g-mask">
     <div class="row"><label for="brush">Brush</label><input type="range" id="brush" min="4" max="140" step="1"><span class="nv" data-u="px"><input class="num" id="o-brush" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Brush value"></span></div>
     <div class="row"><label for="base">Mask from</label><select id="base"></select></div>
     <label class="chk"><input type="checkbox" id="showMask"> Show mask</label>
     <div class="seg"><button class="btn sm" id="undo">Undo</button><button class="btn sm" id="clearMask">Clear mask</button></div>
+    </div>
   </section>
 
   <section>
@@ -382,7 +392,7 @@ const PATTERNS = {
   circle(c, ar) {
     let md = 1e-6;
     for (const [u, v] of [[0, 0], [1, 0], [0, 1], [1, 1]]) md = Math.max(md, Math.hypot((u - c.cx) * ar, v - c.cy));
-    return (u, v) => Math.hypot((u - c.cx) * ar, v - c.cy) / md;
+    return (u, v) => { const dx = (u - c.cx) * ar, dy = v - c.cy; return Math.sqrt(dx * dx + dy * dy) / md; };
   },
   linear(c, ar) {
     const th = (c.ang * Math.PI) / 180, co = Math.cos(th), si = Math.sin(th);
@@ -445,31 +455,69 @@ function buildLabels(w, h, c) {
     const lut = new Uint8Array(G);
     for (let k = 0; k < G; k++) lut[k] = pick(k, G);
     const far = lut[G - 1];
-    for (let y = 0; y < h; y++) {
+    // pattern coords (in cells) for one row of pixel centers plus one extra column; reused as the
+    // "row below" of the previous row, so every point is computed once
+    const rowUV = (y, U, V) => {
       const py = y + 0.5, bu = H[1] * py + H[2], bv = H[4] * py + H[5], bw = H[7] * py + H[8];
-      for (let x = 0, p = y * w; x < w; x++, p++) {
+      for (let x = 0; x <= w; x++) {
         const px = x + 0.5, W = H[6] * px + bw;
-        if (W <= 0) { A[p] = B[p] = far; continue; }
-        const u = (H[0] * px + bu) / W, v = (H[3] * px + bv) / W;
-        A[p] = B[p] = lut[cell(edgeI(Math.floor(v * R), R), edgeI(Math.floor(u * C), C))];
+        if (W > 0) { U[x] = ((H[0] * px + bu) / W) * C; V[x] = ((H[3] * px + bv) / W) * R; } else U[x] = V[x] = NaN;
       }
+    };
+    let U0 = new Float64Array(w + 1), V0 = new Float64Array(w + 1), U1 = new Float64Array(w + 1), V1 = new Float64Array(w + 1);
+    rowUV(0, U0, V0);
+    for (let y = 0; y < h; y++) {
+      rowUV(y + 1, U1, V1);
+      for (let x = 0, p = y * w; x < w; x++, p++) {
+        const uu = U0[x], vv = V0[x];
+        if (uu !== uu) { A[p] = B[p] = far; continue; } // NaN: behind the horizon
+        const ci = Math.floor(uu), ri = Math.floor(vv), own = lut[cell(edgeI(ri, R), edgeI(ci, C))];
+        A[p] = B[p] = own;
+        // anti-aliasing: within half a pixel of a cell edge, blend with the cell across it
+        const ax = U0[x + 1] - uu, ay = U1[x] - uu, bx = V0[x + 1] - vv, by = V1[x] - vv, du = Math.sqrt(ax * ax + ay * ay), dv = Math.sqrt(bx * bx + by * by);
+        if (!(du > 0 && dv > 0)) continue;
+        const fx = uu - ci, fy = vv - ri, ex = Math.min(fx, 1 - fx) / du, ey = Math.min(fy, 1 - fy) / dv, e = Math.min(ex, ey);
+        if (!(e < 0.5)) continue;
+        const nb = ex <= ey ? lut[cell(edgeI(ri, R), edgeI(ci + (fx < 0.5 ? -1 : 1), C))] : lut[cell(edgeI(ri + (fy < 0.5 ? -1 : 1), R), edgeI(ci, C))];
+        if (nb !== own) { B[p] = nb; WB[p] = Math.round((0.5 - e) * 255); }
+      }
+      [U0, U1] = [U1, U0]; [V0, V1] = [V1, V0];
     }
   } else {
-    const N = Math.max(1, c.n | 0), f = c.feather || 0, hf = f / 2;
+    const N = Math.max(1, c.n | 0), f = c.feather || 0;
     const tf = (PATTERNS[c.mode] || PATTERNS.rect)(c, w / h);
     const lut = new Uint8Array(N);
     for (let k = 0; k < N; k++) lut[k] = pick(k, N);
-    for (let y = 0; y < h; y++) {
+    const wrap = (d) => (d > 0.5 ? d - 1 : d < -0.5 ? d + 1 : d); // wedges wrap from 1 back to 0
+    const rowT = (y, T) => { // pattern t for one row of pixel centers plus one extra column
       const py = y + 0.5, bu = H[1] * py + H[2], bv = H[4] * py + H[5], bw = H[7] * py + H[8];
-      for (let x = 0, p = y * w; x < w; x++, p++) {
+      for (let x = 0; x <= w; x++) {
         const px = x + 0.5, W = H[6] * px + bw;
-        if (W <= 0) { A[p] = B[p] = lut[N - 1]; continue; }
-        const s = edgeT(tf((H[0] * px + bu) / W, (H[3] * px + bv) / W)) * N;
-        const k = s | 0, fr = s - k;
-        if (hf > 0 && fr > 1 - hf && k < N - 1) { A[p] = lut[k]; B[p] = lut[k + 1]; WB[p] = Math.round(((fr - 1 + hf) / f) * 255); }
-        else if (hf > 0 && fr < hf && k > 0) { A[p] = lut[k - 1]; B[p] = lut[k]; WB[p] = Math.round(((fr + hf) / f) * 255); }
-        else A[p] = B[p] = lut[k];
+        T[x] = W > 0 ? tf((H[0] * px + bu) / W, (H[3] * px + bv) / W) : NaN;
       }
+    };
+    let T0 = new Float64Array(w + 1), T1 = new Float64Array(w + 1);
+    rowT(0, T0);
+    for (let y = 0; y < h; y++) {
+      rowT(y + 1, T1);
+      for (let x = 0, p = y * w; x < w; x++, p++) {
+        const t = T0[x];
+        if (t !== t) { A[p] = B[p] = lut[N - 1]; continue; } // NaN: behind the horizon
+        // anti-aliasing: how much of the pattern one pixel spans (in slices); blend at least that wide
+        const tx = T0[x + 1], ty = T1[x];
+        let ds = 0;
+        if (tx === tx && ty === ty) { const gx = wrap(tx - t), gy = wrap(ty - t); ds = Math.min(1, N * Math.sqrt(gx * gx + gy * gy)); }
+        const fw = Math.max(f, ds), hw = fw / 2, s = edgeT(t) * N, k = s | 0, fr = s - k;
+        A[p] = B[p] = lut[k];
+        if (hw > 0 && fr > 1 - hw && k < N - 1) {
+          const wb = Math.round(((fr - 1 + hw) / fw) * 255);
+          if (wb > 0) { B[p] = lut[k + 1]; WB[p] = wb; }
+        } else if (hw > 0 && fr < hw && k > 0) {
+          const wb = Math.round(((fr + hw) / fw) * 255);
+          if (wb < 255) { A[p] = lut[k - 1]; WB[p] = wb; }
+        }
+      }
+      [T0, T1] = [T1, T0];
     }
   }
   return { A, B, WB, M: c.M || null, base: c.base };
@@ -563,6 +611,367 @@ function pairShift(PA, PB, range = 0.12) {
     if (l > 0) { sx *= 2; sy *= 2; }
   }
   return { x: sx / PA[0].w, y: sy / PA[0].h };
+}
+
+// ---- src/ecc.js ----
+// ECC alignment (Evangelidis & Psarakis, 2008): refines a translation guess into a rotation + scale
+// or full perspective warp by maximizing the correlation coefficient between gradient images.
+// Correlation is invariant to brightness/contrast changes, which matters for day → night sequences.
+// All warps are 3×3, row-major, in normalized image coordinates (0..1), mapping template → image.
+
+const mul3 = (A, B) => [
+  A[0] * B[0] + A[1] * B[3] + A[2] * B[6], A[0] * B[1] + A[1] * B[4] + A[2] * B[7], A[0] * B[2] + A[1] * B[5] + A[2] * B[8],
+  A[3] * B[0] + A[4] * B[3] + A[5] * B[6], A[3] * B[1] + A[4] * B[4] + A[5] * B[7], A[3] * B[2] + A[4] * B[5] + A[5] * B[8],
+  A[6] * B[0] + A[7] * B[3] + A[8] * B[6], A[6] * B[1] + A[7] * B[4] + A[8] * B[7], A[6] * B[2] + A[7] * B[5] + A[8] * B[8],
+];
+const norm3 = (H) => H.map((v) => v / H[8]);
+const NP = { similarity: 4, affine: 6, homography: 8 };
+
+/** Smooths each level of a gradient pyramid (1-2-1 blur) and precomputes its x / y derivatives */
+function eccPrep(pyr) {
+  return pyr.map(({ w, h, d }) => {
+    const t = new Float32Array(w * h), b = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      t[i] = ((x > 0 ? d[i - 1] : d[i]) + 2 * d[i] + (x < w - 1 ? d[i + 1] : d[i])) * 0.25;
+    }
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      b[i] = ((y > 0 ? t[i - w] : t[i]) + 2 * t[i] + (y < h - 1 ? t[i + w] : t[i])) * 0.25;
+    }
+    const gx = new Float32Array(w * h), gy = new Float32Array(w * h);
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x;
+      gx[i] = (b[i + 1] - b[i - 1]) * 0.5; gy[i] = (b[i + w] - b[i - w]) * 0.5;
+    }
+    return { w, h, d: b, gx, gy };
+  });
+}
+
+function toParams(H, model) {
+  H = norm3(H);
+  if (model === 'similarity') return [(H[0] + H[4]) / 2, (H[3] - H[1]) / 2, H[2], H[5]];
+  if (model === 'affine') return H.slice(0, 6);
+  return H.slice(0, 8);
+}
+function fromParams(p, model) {
+  if (model === 'similarity') return [p[0], -p[1], p[2], p[1], p[0], p[3], 0, 0, 1];
+  if (model === 'affine') return [...p, 0, 0, 1];
+  return [...p, 1];
+}
+function solve(A, b, n) { // Gaussian elimination with partial pivoting; A is n×n row-major
+  const M = [];
+  for (let i = 0; i < n; i++) { M.push([...A.slice(i * n, i * n + n), b[i]]); }
+  for (let c = 0; c < n; c++) {
+    let piv = c;
+    for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[piv][c])) piv = r;
+    if (Math.abs(M[piv][c]) < 1e-12) return null;
+    [M[c], M[piv]] = [M[piv], M[c]];
+    for (let r = c + 1; r < n; r++) { const f = M[r][c] / M[c][c]; for (let k = c; k <= n; k++) M[r][k] -= f * M[c][k]; }
+  }
+  const x = new Array(n).fill(0);
+  for (let r = n - 1; r >= 0; r--) { let s = M[r][n]; for (let k = r + 1; k < n; k++) s -= M[r][k] * x[k]; x[r] = s / M[r][r]; }
+  return x;
+}
+
+/**
+ * ECC iterations on one pyramid level. H is in pixel-index coordinates of that level.
+ * With maxIt = 0 it only measures the correlation coefficient of H.
+ */
+function eccLevel(T, I, H, model, maxIt, stride) {
+  const { w, h } = T, n = NP[model], G = new Float64Array(n);
+  const sG = new Float64Array(n), sGI = new Float64Array(n), sGT = new Float64Array(n), HS = new Float64Array(n * n);
+  let p = toParams(H, model), rho = -2;
+  for (let it = 0; ; it++) {
+    const M = fromParams(p, model);
+    sG.fill(0); sGI.fill(0); sGT.fill(0); HS.fill(0);
+    let N = 0, sI = 0, sT = 0, sII = 0, sTT = 0, sIT = 0;
+    for (let y = 2; y < h - 2; y += stride) for (let x = 2; x < w - 2; x += stride) {
+      const den = M[6] * x + M[7] * y + M[8], wx = (M[0] * x + M[1] * y + M[2]) / den, wy = (M[3] * x + M[4] * y + M[5]) / den;
+      if (!(wx >= 1 && wy >= 1 && wx < w - 2 && wy < h - 2)) continue;
+      const ix = wx | 0, iy = wy | 0, fx = wx - ix, fy = wy - iy, k = iy * w + ix;
+      const a = (1 - fx) * (1 - fy), b = fx * (1 - fy), c = (1 - fx) * fy, e = fx * fy;
+      const Iv = I.d[k] * a + I.d[k + 1] * b + I.d[k + w] * c + I.d[k + w + 1] * e;
+      const Tv = T.d[y * w + x];
+      N++; sI += Iv; sT += Tv; sII += Iv * Iv; sTT += Tv * Tv; sIT += Iv * Tv;
+      if (!maxIt) continue;
+      const gx = I.gx[k] * a + I.gx[k + 1] * b + I.gx[k + w] * c + I.gx[k + w + 1] * e;
+      const gy = I.gy[k] * a + I.gy[k + 1] * b + I.gy[k + w] * c + I.gy[k + w + 1] * e;
+      if (model === 'similarity') { G[0] = gx * x + gy * y; G[1] = gy * x - gx * y; G[2] = gx; G[3] = gy; }
+      else if (model === 'affine') { G[0] = gx * x; G[1] = gx * y; G[2] = gx; G[3] = gy * x; G[4] = gy * y; G[5] = gy; }
+      else {
+        const id = 1 / den, q = -(gx * wx + gy * wy) * id;
+        G[0] = gx * x * id; G[1] = gx * y * id; G[2] = gx * id; G[3] = gy * x * id; G[4] = gy * y * id; G[5] = gy * id; G[6] = q * x; G[7] = q * y;
+      }
+      for (let q = 0; q < n; q++) {
+        const g = G[q];
+        sG[q] += g; sGI[q] += g * Iv; sGT[q] += g * Tv;
+        for (let r = q; r < n; r++) HS[q * n + r] += g * G[r];
+      }
+    }
+    if (N < 64) return null;
+    const mI = sI / N, mT = sT / N, in2 = sII - N * mI * mI, tn2 = sTT - N * mT * mT, cor = sIT - N * mI * mT;
+    if (in2 <= 0 || tn2 <= 0) return null;
+    rho = cor / Math.sqrt(in2 * tn2);
+    if (it >= maxIt) return { H: M, rho };
+    for (let q = 0; q < n; q++) for (let r = 0; r < q; r++) HS[q * n + r] = HS[r * n + q];
+    const ip = [], tp = [];
+    for (let q = 0; q < n; q++) { ip.push(sGI[q] - mI * sG[q]); tp.push(sGT[q] - mT * sG[q]); }
+    const iph = solve(HS, ip, n);
+    if (!iph) return it ? { H: M, rho } : null;
+    let dn = 0, dd = 0;
+    for (let q = 0; q < n; q++) { dn += ip[q] * iph[q]; dd += tp[q] * iph[q]; }
+    const lamD = cor - dd;
+    if (!(lamD > 0)) return it ? { H: M, rho } : null;
+    const lam = (in2 - dn) / lamD, ep = ip.map((v, q) => lam * tp[q] - v), dp = solve(HS, ep, n);
+    if (!dp) return { H: M, rho };
+    for (let q = 0; q < n; q++) p[q] += dp[q];
+    // stop when the frame corners move less than a hundredth of a pixel
+    const M2 = fromParams(p, model);
+    let move = 0;
+    for (const [cx, cy] of [[0, 0], [w, 0], [0, h], [w, h]]) {
+      const [x1, y1] = applyH(M, cx, cy), [x2, y2] = applyH(M2, cx, cy);
+      move = Math.max(move, Math.hypot(x2 - x1, y2 - y1));
+    }
+    if (!(move < 1e9)) return null;
+    if (move < 0.01) return { H: M2, rho };
+  }
+}
+
+const levelK = (L) => [L.w, 0, -0.5, 0, L.h, -0.5, 0, 0, 1]; // normalized → pixel-index coords
+const toLevel = (H, L) => { const K = levelK(L); return mul3(mul3(K, H), invert3(K)); };
+const fromLevel = (H, L) => { const K = levelK(L); return norm3(mul3(mul3(invert3(K), H), K)); };
+
+/**
+ * Refines H0 (template → image, normalized) with ECC over two eccPrep'd pyramids, coarse to fine.
+ * Returns { ok, H, rho0, rho }; ok = false means the refinement was rejected and H = H0.
+ */
+function eccAlign(Tp, Ip, H0, model = 'similarity') {
+  let H = H0.slice();
+  for (let l = Tp.length - 1; l >= 0; l--) {
+    const T = Tp[l], big = T.w > 300, r = eccLevel(T, Ip[l], toLevel(H, T), model, big ? 25 : 40, big ? 2 : 1);
+    if (!r) return { ok: false, H: H0 };
+    H = fromLevel(r.H, T);
+  }
+  const L = Tp[0], s = L.w > 300 ? 2 : 1;
+  const r0 = eccLevel(L, Ip[0], toLevel(H0, L), model, 0, s), r1 = eccLevel(L, Ip[0], toLevel(H, L), model, 0, s);
+  const rho0 = r0 ? r0.rho : -2, rho = r1 ? r1.rho : -2;
+  // reject results that got worse, flipped, changed scale a lot or ran far from the translation guess
+  const det = H[0] * H[4] - H[1] * H[3];
+  let drift = 0;
+  for (const [u, v] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+    const [a, b] = applyH(H, u, v), [c, d] = applyH(H0, u, v);
+    drift = Math.max(drift, Math.hypot(a - c, b - d));
+  }
+  const ok = H.every(Number.isFinite) && rho >= rho0 - 1e-3 && det > 0.7 && det < 1.4 && drift < 0.2;
+  return { ok, H: ok ? H : H0, rho0, rho };
+}
+
+/**
+ * Warps an RGBA image: output pixel centers (x+.5, y+.5) are mapped by A into source pixel
+ * coordinates (same convention) and sampled bilinearly. Pixels that land outside stay transparent.
+ */
+function warpPerspective(src, sw, sh, A, ow, oh) {
+  const out = new Uint8ClampedArray(ow * oh * 4);
+  for (let y = 0; y < oh; y++) {
+    const py = y + 0.5;
+    for (let x = 0; x < ow; x++) {
+      const px = x + 0.5, den = A[6] * px + A[7] * py + A[8];
+      const sx = (A[0] * px + A[1] * py + A[2]) / den - 0.5, sy = (A[3] * px + A[4] * py + A[5]) / den - 0.5;
+      if (!(sx >= 0 && sy >= 0 && sx <= sw - 1 && sy <= sh - 1)) continue;
+      const ix = Math.min(sx | 0, sw - 2), iy = Math.min(sy | 0, sh - 2), fx = sx - ix, fy = sy - iy;
+      const k = (iy * sw + ix) * 4, k2 = k + sw * 4, o = (y * ow + x) * 4;
+      const a = (1 - fx) * (1 - fy), b = fx * (1 - fy), c = (1 - fx) * fy, e = fx * fy;
+      for (let ch = 0; ch < 4; ch++) out[o + ch] = src[k + ch] * a + src[k + 4 + ch] * b + src[k2 + ch] * c + src[k2 + 4 + ch] * e;
+    }
+  }
+  return out;
+}
+
+// ---------- geometry for the crop: the region every frame covers ----------
+const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+const orient = (P) => {
+  let s = 0;
+  for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length]; s += p[0] * q[1] - q[0] * p[1]; }
+  return s < 0 ? P.slice().reverse() : P;
+};
+
+/** Intersection of two convex polygons (Sutherland–Hodgman) */
+function clipConvex(subject, clip) {
+  let out = orient(subject);
+  const C = orient(clip);
+  for (let i = 0; i < C.length && out.length; i++) {
+    const a = C[i], b = C[(i + 1) % C.length], inp = out;
+    out = [];
+    for (let j = 0; j < inp.length; j++) {
+      const p = inp[j], q = inp[(j + 1) % inp.length], cp = cross(a, b, p), cq = cross(a, b, q);
+      if (cp >= 0) out.push(p);
+      if ((cp >= 0) !== (cq >= 0)) { const t = cp / (cp - cq); out.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]); }
+    }
+  }
+  return out;
+}
+
+/** A large axis-aligned rectangle inside a convex polygon: best centered square, then each side grown */
+function inscribedRect(poly) {
+  if (!poly || poly.length < 3) return null;
+  const P = orient(poly);
+  const inside = (x, y) => P.every((a, i) => cross(a, P[(i + 1) % P.length], [x, y]) >= -1e-12);
+  const fits = (r) => inside(r[0], r[1]) && inside(r[2], r[1]) && inside(r[2], r[3]) && inside(r[0], r[3]);
+  const maxS = (cx, cy) => {
+    if (!inside(cx, cy)) return 0;
+    let lo = 0, hi = 1;
+    for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (fits([cx - m, cy - m, cx + m, cy + m])) lo = m; else hi = m; }
+    return lo;
+  };
+  let cx = P.reduce((s, p) => s + p[0], 0) / P.length, cy = P.reduce((s, p) => s + p[1], 0) / P.length, s = maxS(cx, cy);
+  const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+  for (let step = 0.05; step > 1e-4;) {
+    let moved = false;
+    for (const [dx, dy] of dirs) {
+      const s2 = maxS(cx + dx * step, cy + dy * step);
+      if (s2 > s + 1e-9) { cx += dx * step; cy += dy * step; s = s2; moved = true; break; }
+    }
+    if (!moved) step /= 2;
+  }
+  const r = [cx - s, cy - s, cx + s, cy + s];
+  for (let k = 0; k < 4; k++) {
+    let lo = 0, hi = 1;
+    for (let i = 0; i < 30; i++) {
+      const m = (lo + hi) / 2, t = r.slice();
+      t[k] += k < 2 ? -m : m;
+      if (fits(t)) lo = m; else hi = m;
+    }
+    r[k] += k < 2 ? -lo : lo;
+  }
+  return { x0: r[0], y0: r[1], x1: r[2], y1: r[3] };
+}
+
+// ---------- control points: tracking and fitting ----------
+
+/** NCC template match of A around (ax, ay) inside B near (bx, by); pixel-index coords of one pyramid level */
+function matchAt(A, B, ax, ay, bx, by, rad, win) {
+  const tx = Math.round(ax), ty = Math.round(ay);
+  if (tx - rad < 0 || ty - rad < 0 || tx + rad >= A.w || ty + rad >= A.h) return null;
+  const n = (2 * rad + 1) ** 2, T = new Float32Array(n);
+  let m = 0, tt = 0;
+  for (let j = -rad, k = 0; j <= rad; j++) for (let i = -rad; i <= rad; i++, k++) { T[k] = A.d[(ty + j) * A.w + tx + i]; m += T[k]; }
+  m /= n;
+  for (let k = 0; k < n; k++) { T[k] -= m; tt += T[k] * T[k]; }
+  if (tt < 1e-6) return null;
+  const cx = Math.round(bx), cy = Math.round(by), S = 2 * win + 1, sc = new Float32Array(S * S).fill(-2);
+  let best = -2, bi = 0, bj = 0;
+  for (let dj = -win; dj <= win; dj++) for (let di = -win; di <= win; di++) {
+    const x = cx + di, y = cy + dj;
+    if (x - rad < 0 || y - rad < 0 || x + rad >= B.w || y + rad >= B.h) continue;
+    let sb = 0, sbb = 0, stb = 0;
+    for (let j = -rad, k = 0; j <= rad; j++) {
+      const row = (y + j) * B.w + x;
+      for (let i = -rad; i <= rad; i++, k++) { const v = B.d[row + i]; sb += v; sbb += v * v; stb += T[k] * v; }
+    }
+    const vb = sbb - (sb * sb) / n;
+    if (vb < 1e-6) continue;
+    const s = stb / Math.sqrt(tt * vb);
+    sc[(dj + win) * S + di + win] = s;
+    if (s > best) { best = s; bi = di; bj = dj; }
+  }
+  if (best < -1) return null;
+  const at = (di, dj) => (Math.abs(di) <= win && Math.abs(dj) <= win ? sc[(dj + win) * S + di + win] : -2);
+  const sub = (l, c, r) => (l > -2 && r > -2 && l - 2 * c + r < 0 ? Math.max(-0.5, Math.min(0.5, (0.5 * (l - r)) / (l - 2 * c + r))) : 0);
+  const ox = sub(at(bi - 1, bj), best, at(bi + 1, bj)), oy = sub(at(bi, bj - 1), best, at(bi, bj + 1));
+  return { x: cx + bi + ox + (ax - tx), y: cy + bj + oy + (ay - ty), score: best };
+}
+
+/**
+ * Finds the point (ua, va) of pyramid PA in pyramid PB, starting from the guess (ug, vg).
+ * Coarse search on level 1, then refinement on level 0. Normalized coords in and out; null if lost.
+ */
+function trackPoint(PA, PB, ua, va, ug, vg) {
+  const steps = PA.length > 1 ? [[1, 7, 16], [0, 9, 3]] : [[0, 9, 16]];
+  let u = ug, v = vg, score = -1;
+  for (const [l, rad, win] of steps) {
+    const A = PA[l], B = PB[l], r = matchAt(A, B, ua * A.w - 0.5, va * A.h - 0.5, u * B.w - 0.5, v * B.h - 0.5, rad, win);
+    if (!r) return null;
+    u = (r.x + 0.5) / B.w; v = (r.y + 0.5) / B.h; score = r.score;
+  }
+  return { u, v, score };
+}
+
+function similarityLS(S, T) {
+  const n = S.length, sx = S.reduce((a, p) => a + p[0], 0) / n, sy = S.reduce((a, p) => a + p[1], 0) / n;
+  const tx = T.reduce((a, p) => a + p[0], 0) / n, ty = T.reduce((a, p) => a + p[1], 0) / n;
+  let ss = 0, pa = 0, pb = 0;
+  for (let i = 0; i < n; i++) {
+    const x = S[i][0] - sx, y = S[i][1] - sy, X = T[i][0] - tx, Y = T[i][1] - ty;
+    ss += x * x + y * y; pa += x * X + y * Y; pb += x * Y - y * X;
+  }
+  const a = ss > 1e-12 ? pa / ss : 1, b = ss > 1e-12 ? pb / ss : 0;
+  return [a, -b, tx - (a * sx - b * sy), b, a, ty - (b * sx + a * sy), 0, 0, 1];
+}
+function hartley(P) {
+  const n = P.length, cx = P.reduce((a, p) => a + p[0], 0) / n, cy = P.reduce((a, p) => a + p[1], 0) / n;
+  const d = P.reduce((a, p) => a + Math.hypot(p[0] - cx, p[1] - cy), 0) / n, s = Math.SQRT2 / (d || 1);
+  return [s, 0, -s * cx, 0, s, -s * cy, 0, 0, 1];
+}
+function homographyLS(S, T) { // normalized DLT, least squares with h33 = 1
+  const NS = hartley(S), NT = hartley(T), A = new Array(64).fill(0), b = new Array(8).fill(0);
+  for (let i = 0; i < S.length; i++) {
+    const [x, y] = applyH(NS, S[i][0], S[i][1]), [X, Y] = applyH(NT, T[i][0], T[i][1]);
+    for (const [r, t] of [[[x, y, 1, 0, 0, 0, -x * X, -y * X], X], [[0, 0, 0, x, y, 1, -x * Y, -y * Y], Y]]) {
+      for (let p = 0; p < 8; p++) { b[p] += r[p] * t; for (let q = 0; q < 8; q++) A[p * 8 + q] += r[p] * r[q]; }
+    }
+  }
+  const h = solve(A, b, 8);
+  if (!h) return similarityLS(S, T);
+  return norm3(mul3(mul3(invert3(NT), [...h, 1]), NS));
+}
+
+/**
+ * Fits the warp src → dst from matched points (pixel coords). 'similarity' (rotation + scale + shift)
+ * or 'homography' (needs 4+ points, otherwise similarity). With enough points the worst point is
+ * dropped and the fit redone while its error exceeds thr. Points flagged in `keep` are never dropped.
+ * Returns { H, inliers }.
+ */
+function fitPoints(src, dst, model = 'similarity', thr = Infinity, keep = []) {
+  const n = src.length, use = src.map(() => true);
+  if (!n) return { H: [1, 0, 0, 0, 1, 0, 0, 0, 1], inliers: use };
+  const persp = model === 'homography' && n >= 4, minN = persp ? 4 : 2;
+  const fit = (idx) => {
+    const S = idx.map((i) => src[i]), T = idx.map((i) => dst[i]);
+    if (S.length === 1) return [1, 0, T[0][0] - S[0][0], 0, 1, T[0][1] - S[0][1], 0, 0, 1];
+    return persp && S.length >= 4 ? homographyLS(S, T) : similarityLS(S, T);
+  };
+  for (;;) {
+    const idx = [...Array(n).keys()].filter((i) => use[i]), H = fit(idx);
+    let worst = -1, err = 0;
+    for (const i of idx) {
+      if (keep[i]) continue;
+      const [x, y] = applyH(H, src[i][0], src[i][1]), e = Math.hypot(x - dst[i][0], y - dst[i][1]);
+      if (e > err) { err = e; worst = i; }
+    }
+    if (worst < 0 || err <= thr || idx.length - 1 <= minN) return { H, inliers: use };
+    use[worst] = false;
+  }
+}
+
+/**
+ * Moves (u, v) to the most corner-like pixel within `rad` pixels (Shi–Tomasi: smallest eigenvalue of
+ * the local structure tensor) on a grayscale image { w, h, d }. Returns { u, v, strength }.
+ */
+function snapCorner(g, u, v, rad = 6) {
+  const { w, h, d } = g, cx = Math.round(u * w - 0.5), cy = Math.round(v * h - 0.5);
+  let best = -1, bx = cx, by = cy;
+  for (let y = cy - rad; y <= cy + rad; y++) for (let x = cx - rad; x <= cx + rad; x++) {
+    if (x < 3 || y < 3 || x >= w - 3 || y >= h - 3 || (x - cx) ** 2 + (y - cy) ** 2 > rad * rad) continue;
+    let a = 0, b = 0, c = 0;
+    for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) {
+      const k = (y + j) * w + x + i, ix = (d[k + 1] - d[k - 1]) * 0.5, iy = (d[k + w] - d[k - w]) * 0.5;
+      a += ix * ix; b += ix * iy; c += iy * iy;
+    }
+    const lmin = (a + c) / 2 - Math.sqrt(((a - c) / 2) ** 2 + b * b);
+    if (lmin > best) { best = lmin; bx = x; by = y; }
+  }
+  return { u: (bx + 0.5) / w, v: (by + 0.5) / h, strength: best / 25 };
 }
 
 // ---- src/demo.js ----
@@ -789,20 +1198,21 @@ class GifWriter {
 
 
 
+
 const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
 const PREV_MAX = 960, ALIGN_MAX = 480, MAX_FRAMES = 255, STORE = 'time-slice-v2';
 const view = $('#view'), vctx = view.getContext('2d'), ov = $('#ov'), octx = ov.getContext('2d');
 const maskC = document.createElement('canvas'), mctx = maskC.getContext('2d', { willReadFrequently: true });
 const scratch = document.createElement('canvas'), sctx = scratch.getContext('2d', { willReadFrequently: true });
 
-let frames = [], refFrame = null, W0 = 0, H0 = 0, PW = 0, PH = 0;
+let frames = [], refFrame = null, W0 = 0, H0 = 0, PW = 0, PH = 0, uidSeq = 0;
 let crop = { x0: 0, y0: 0, x1: 1, y1: 1 }, aligned = [], OW = 0, OH = 0;
 let maskEmpty = true, isDemo = false, undo = [], alignTok = 0, busy = false;
 
 const st = {
   mode: 'rect', n: 12, cx: 0.5, cy: 0.3, ang: 0, feather: 0, rev: false,
   rows: 4, cols: 6, order: 'snake', seed: 1, edge: 'mirror',
-  align: true, tool: 'center', brush: 36, base: -1, showMask: false,
+  alignModel: 'similarity', tool: 'center', brush: 36, base: -1, showMask: false,
   animFps: 6, animDir: 'out', animLoop: 'pingpong', animSmooth: true,
   proj: { ...DEFAULT_PROJ },
 };
@@ -827,7 +1237,7 @@ function makeFrame(name, src, extra) {
   prev.getContext('2d').drawImage(src, 0, 0, PW, PH);
   const k = Math.min(1, ALIGN_MAX / Math.max(W0, H0)), w = Math.round(W0 * k), h = Math.round(H0 * k);
   scratch.width = w; scratch.height = h; sctx.drawImage(prev, 0, 0, w, h);
-  return Object.assign({ name, on: true, prev, gray: toGray(sctx.getImageData(0, 0, w, h).data, w, h), pyr: null, s: { x: 0, y: 0 } }, extra);
+  return Object.assign({ name, on: true, prev, gray: toGray(sctx.getImageData(0, 0, w, h).data, w, h), pyr: null, ecc: null, pts: new Map(), uid: ++uidSeq, W: [1, 0, 0, 0, 1, 0, 0, 0, 1] }, extra);
 }
 async function addFiles(list) {
   const files = [...list].filter((f) => /^image\//.test(f.type) || /\.(jpe?g|png|webp|tiff?|heic)$/i.test(f.name));
@@ -854,43 +1264,102 @@ async function addFiles(list) {
 }
 
 /* ---------- Alignment ---------- */
+const I3 = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 const pyramidOf = (f) => f.pyr || (f.pyr = buildPyramid(f.gray));
+const eccOf = (f) => f.ecc || (f.ecc = eccPrep(pyramidOf(f)));
+// Each frame keeps W: a 3×3 warp from reference coords to its own coords (normalized 0..1).
+// Neighbouring frames are aligned pairwise (lighting changes little between them) and chained.
+const pairCache = new Map();
+function pairWarp(a, b, model) {
+  const key = `${a.uid}>${b.uid}:${model}`;
+  if (pairCache.has(key)) return pairCache.get(key);
+  const d = pairShift(pyramidOf(a), pyramidOf(b));
+  let H = [1, 0, d.x, 0, 1, d.y, 0, 0, 1], fell = false;
+  if (model !== 'shift') {
+    const r = eccAlign(eccOf(a), eccOf(b), H, model);
+    if (r.ok) H = r.H; else fell = true;
+  }
+  const out = { H, fell };
+  pairCache.set(key, out);
+  return out;
+}
 async function runAlign() {
   if (!frames.length) { relayout(); return; }
-  const tok = ++alignTok;
+  const tok = ++alignTok, model = st.alignModel;
   if (!frames.includes(refFrame)) refFrame = frames[0];
-  if (!st.align || frames.length < 2) frames.forEach((f) => { f.s = { x: 0, y: 0 }; });
+  let fell = 0;
+  if (model === 'off' || frames.length < 2) frames.forEach((f) => { f.W = I3.slice(); });
+  else if (model === 'pts' || model === 'ptsh') alignFromPoints(model === 'ptsh' ? 'homography' : 'similarity');
   else {
     status('Aligning…');
-    let ax = 0, ay = 0;
-    frames[0].s = { x: 0, y: 0 };
+    let M = I3.slice();
+    frames[0].W = M;
     for (let i = 1; i < frames.length; i++) {
-      const d = pairShift(pyramidOf(frames[i - 1]), pyramidOf(frames[i]));
-      ax += d.x; ay += d.y; frames[i].s = { x: ax, y: ay };
-      if (i % 2 === 0) { status(`Aligning ${i}/${frames.length - 1}…`); await tick(); if (tok !== alignTok) return; }
+      const r = pairWarp(frames[i - 1], frames[i], model);
+      if (r.fell) fell++;
+      M = mul3(r.H, M);
+      frames[i].W = M;
+      status(`Aligning ${i}/${frames.length - 1}…`); await tick(); if (tok !== alignTok) return;
     }
-    const { x: rx, y: ry } = refFrame.s;
-    frames.forEach((f) => { f.s = { x: f.s.x - rx, y: f.s.y - ry }; });
-    status('');
+    const R = invert3(refFrame.W);
+    frames.forEach((f) => { const W = mul3(f.W, R); f.W = W.map((v) => v / W[8]); });
+    status(fell ? `Aligned · ${fell} pair(s) kept shift only` : '');
   }
   relayout();
 }
+const isShiftW = (W) => Math.abs(W[0] - 1) < 1e-9 && Math.abs(W[4] - 1) < 1e-9 && Math.abs(W[1]) < 1e-9 && Math.abs(W[3]) < 1e-9 && Math.abs(W[6]) < 1e-12 && Math.abs(W[7]) < 1e-12;
 function computeCrop() {
-  let x0 = 0, y0 = 0, x1 = 1, y1 = 1;
-  for (const f of frames.filter((f) => f.on)) {
-    x0 = Math.max(x0, -f.s.x); x1 = Math.min(x1, 1 - f.s.x);
-    y0 = Math.max(y0, -f.s.y); y1 = Math.min(y1, 1 - f.s.y);
+  const act = frames.filter((f) => f.on);
+  let c = { x0: 0, y0: 0, x1: 1, y1: 1 };
+  if (act.every((f) => isShiftW(f.W))) {
+    for (const f of act) {
+      c.x0 = Math.max(c.x0, -f.W[2]); c.x1 = Math.min(c.x1, 1 - f.W[2]);
+      c.y0 = Math.max(c.y0, -f.W[5]); c.y1 = Math.min(c.y1, 1 - f.W[5]);
+    }
+  } else {
+    // the part of the reference frame that every active photo covers
+    let poly = [[0, 0], [1, 0], [1, 1], [0, 1]];
+    for (const f of act) {
+      const Wi0 = invert3(f.W), Wi = Wi0 && Wi0.map((v) => v / Wi0[8]);
+      const q = Wi && [[0, 0], [1, 0], [1, 1], [0, 1]].map(([u, v]) => applyH(Wi, u, v));
+      if (!q || q.some((p) => !(p[2] > 0))) { poly = []; break; }
+      poly = clipConvex(poly, q.map((p) => [p[0], p[1]]));
+      if (poly.length < 3) break;
+    }
+    c = inscribedRect(poly) || { x0: 0, y0: 0, x1: 0, y1: 0 };
   }
-  if (x1 - x0 < 0.3 || y1 - y0 < 0.3) { status('Alignment looks off. Try turning auto-align off.'); x0 = y0 = 0; x1 = y1 = 1; }
-  crop = { x0, y0, x1, y1 };
+  if (c.x1 - c.x0 < 0.3 || c.y1 - c.y0 < 0.3) { status('Alignment looks off. Try a simpler Align mode.'); c = { x0: 0, y0: 0, x1: 1, y1: 1 }; }
+  crop = c;
+}
+/** Draws a frame (source drawn at sw×sh, frame coords) into ctx (ow×oh, the crop of reference space) through its warp W */
+function drawWarped(ctx, src, sw, sh, W, ow, oh) {
+  const { x0, y0, x1, y1 } = crop;
+  const C = [(x1 - x0) / ow, 0, x0, 0, (y1 - y0) / oh, y0, 0, 0, 1];
+  const A0 = mul3(mul3([sw, 0, 0, 0, sh, 0, 0, 0, 1], W), C), A = A0.map((v) => v / A0[8]); // output px → source px
+  ctx.clearRect(0, 0, ow, oh);
+  if (Math.abs(A[6]) < 1e-12 && Math.abs(A[7]) < 1e-12) {
+    const B = invert3(A);
+    if (Math.abs(A[1]) < 1e-9 && Math.abs(A[3]) < 1e-9 && Math.abs(A[0] - 1) < 5e-3 && Math.abs(A[4] - 1) < 5e-3) {
+      ctx.drawImage(src, Math.round(B[2]), Math.round(B[5]), sw, sh); // pure shift: keep pixels crisp
+    } else {
+      ctx.save(); ctx.setTransform(B[0], B[3], B[1], B[4], B[2], B[5]); ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(src, 0, 0, sw, sh); ctx.restore();
+    }
+    return;
+  }
+  // perspective: canvas can't draw it, so sample per pixel
+  const tmp = document.createElement('canvas');
+  tmp.width = sw; tmp.height = sh;
+  const tc = tmp.getContext('2d', { willReadFrequently: true });
+  tc.drawImage(src, 0, 0, sw, sh);
+  ctx.putImageData(new ImageData(warpPerspective(tc.getImageData(0, 0, sw, sh).data, sw, sh, A, ow, oh), ow, oh), 0, 0);
 }
 function rebuildAligned() {
   const { x0, y0, x1, y1 } = crop;
   OW = Math.max(1, Math.round((x1 - x0) * PW)); OH = Math.max(1, Math.round((y1 - y0) * PH));
   view.width = ov.width = scratch.width = OW; view.height = ov.height = scratch.height = OH;
   aligned = frames.map((f) => {
-    sctx.clearRect(0, 0, OW, OH);
-    sctx.drawImage(f.prev, -Math.round((x0 + f.s.x) * PW), -Math.round((y0 + f.s.y) * PH));
+    drawWarped(sctx, f.prev, PW, PH, f.W, OW, OH);
     return sctx.getImageData(0, 0, OW, OH).data;
   });
 }
@@ -925,6 +1394,8 @@ const schedule = () => { if (!rq) rq = requestAnimationFrame(() => { rq = 0; ren
 let LBL = null; // slice labels for the preview (rebuilt only when settings change; playback only re-composites)
 function render() {
   persist();
+  if (st.tool === 'points' && frames.length) { showPointsFrame(); return; }
+  if (view.width !== OW || view.height !== OH) { view.width = ov.width = OW; view.height = ov.height = OH; }
   if (!frames.length || !aligned.length || !active().length) { LBL = null; vctx.clearRect(0, 0, view.width, view.height); drawOverlay(); return; }
   LBL = buildLabels(OW, OH, labelConfig(OW, OH, maskAt(OW, OH)));
   paint();
@@ -969,7 +1440,7 @@ function composeTo(img, L, R) {
   return img;
 }
 function paint() {
-  if (!LBL) return;
+  if (!LBL || st.tool === 'points') return;
   lastShown = shownPhase();
   vctx.putImageData(composeTo(vctx.createImageData(OW, OH), LBL, remap(lastShown)), 0, 0);
 }
@@ -999,7 +1470,7 @@ $('#animReset').onclick = () => { animPhase = 0; paint(); };
 
 /* ---------- Overlay: projection frame, grid lines, center, brush ---------- */
 let hover = null;
-const cssScale = () => OW / (ov.getBoundingClientRect().width || OW);
+const cssScale = () => ov.width / (ov.getBoundingClientRect().width || ov.width);
 function line(H, u0, v0, u1, v1) {
   const [x0, y0, w0] = applyH(H, u0, v0), [x1, y1, w1] = applyH(H, u1, v1);
   if (w0 > 0 && w1 > 0) { octx.moveTo(x0, y0); octx.lineTo(x1, y1); }
@@ -1012,6 +1483,7 @@ function crossAt(x, y, k) {
 function drawOverlay() {
   octx.clearRect(0, 0, ov.width, ov.height);
   if (!frames.length) return;
+  if (st.tool === 'points') { drawPoints(); return; }
   const { x0, y0, x1, y1 } = crop, k = cssScale();
   if ((st.showMask || st.tool === 'brush' || st.tool === 'erase') && !maskEmpty) {
     octx.globalAlpha = 0.42; octx.drawImage(maskC, x0 * PW, y0 * PH, (x1 - x0) * PW, (y1 - y0) * PH, 0, 0, OW, OH); octx.globalAlpha = 1;
@@ -1049,7 +1521,7 @@ function drawOverlay() {
 }
 
 /* ---------- Pointer interaction on the preview ---------- */
-const pointerPos = (e) => { const r = ov.getBoundingClientRect(); return { x: ((e.clientX - r.left) * OW) / r.width, y: ((e.clientY - r.top) * OH) / r.height }; };
+const pointerPos = (e) => { const r = ov.getBoundingClientRect(); return { x: ((e.clientX - r.left) * ov.width) / r.width, y: ((e.clientY - r.top) * ov.height) / r.height }; };
 const toMask = (p) => ({ x: crop.x0 * PW + (p.x * (crop.x1 - crop.x0) * PW) / OW, y: crop.y0 * PH + (p.y * (crop.y1 - crop.y0) * PH) / OH });
 function setCenter(p) {
   const Hi = invert3(forwardH(OW, OH));
@@ -1086,6 +1558,7 @@ let drag = null, last = null;
 ov.addEventListener('pointerdown', (e) => {
   if (!frames.length) return;
   const p = pointerPos(e); hover = p;
+  if (st.tool === 'points') { pointsDown(e, p); return; }
   if (st.tool === 'proj') {
     const q = quadPx(st.proj, OW, OH), k = cssScale();
     let hit = -1, best = 18 * k;
@@ -1099,7 +1572,8 @@ ov.addEventListener('pointerdown', (e) => {
 });
 ov.addEventListener('pointermove', (e) => {
   const p = pointerPos(e); hover = p;
-  if (!drag) { drawOverlay(); return; }
+  if (!drag) { if (st.tool !== 'points') drawOverlay(); return; }
+  if (drag.kind === 'pt') { movePoint(drag.id, p); return; }
   if (drag.kind === 'center') setCenter(p);
   else if (drag.kind === 'proj') {
     const dx = (p.x - drag.start.x) / OW, dy = (p.y - drag.start.y) / OH;
@@ -1107,7 +1581,8 @@ ov.addEventListener('pointermove', (e) => {
     syncProjLabel(); schedule();
   } else { strokeTo(last, p); last = p; drawOverlay(); }
 });
-const endDrag = () => { if (drag && drag.kind === 'brush') schedule(); drag = null; };
+const endDrag = () => { if (drag && drag.kind === 'brush') schedule(); if (drag && drag.kind === 'pt') pointMoved(drag.id); drag = null; };
+ov.addEventListener('contextmenu', (e) => { if (st.tool === 'points') e.preventDefault(); });
 ov.addEventListener('pointerup', endDrag);
 ov.addEventListener('pointercancel', endDrag);
 ov.addEventListener('pointerleave', () => { hover = null; if (!drag) drawOverlay(); });
@@ -1115,24 +1590,160 @@ $('#undo').onclick = () => { const u = undo.pop(); if (!u) return; mctx.putImage
 $('#clearMask').onclick = () => { if (!maskEmpty) pushUndo(); mctx.clearRect(0, 0, PW, PH); maskEmpty = true; schedule(); };
 document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !/INPUT|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); $('#undo').click(); }
+  if (st.tool === 'points' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) {
+    e.preventDefault(); stepFrame(e.key === 'ArrowLeft' ? -1 : 1);
+  }
 });
 
+/* ---------- Control points ---------- */
+// Points are added on the reference frame and tracked outward frame by frame (each frame from its
+// neighbour, starting at neighbour position + global shift). Dragging a point marks it manual: it stays
+// put and frames further out are re-tracked from it. Each frame's warp is fitted from its points.
+let points = [], ptSeq = 0, ptFrame = 0, alignTimer = 0;
+const refIdx = () => Math.max(0, frames.indexOf(refFrame));
+const ptsMode = () => st.alignModel === 'pts' || st.alignModel === 'ptsh';
+function chainTrack(id, start, dir) {
+  for (let i = start + dir; i >= 0 && i < frames.length; i += dir) {
+    const a = frames[i - dir], b = frames[i], pa = a.pts.get(id);
+    if (!pa) return;
+    const pb = b.pts.get(id);
+    if (pb && pb.manual) continue;
+    const sh = pairWarp(a, b, 'shift').H, gu = pa.u + sh[2], gv = pa.v + sh[5];
+    const t = trackPoint(eccOf(a), eccOf(b), pa.u, pa.v, gu, gv);
+    b.pts.set(id, t ? { u: t.u, v: t.v, score: t.score } : { u: gu, v: gv, score: 0 });
+  }
+}
+function trackAll(id) { const r = refIdx(); chainTrack(id, r, 1); chainTrack(id, r, -1); }
+function prunePoints() { points = points.filter((p) => refFrame && refFrame.pts.has(p.id)); }
+function alignFromPoints(model) {
+  prunePoints();
+  for (const p of points) if (frames.some((f) => !f.pts.has(p.id))) trackAll(p.id);
+  const D = [W0, 0, 0, 0, H0, 0, 0, 0, 1], Di = invert3(D), thr = 0.008 * Math.max(W0, H0);
+  let bare = 0;
+  for (const f of frames) {
+    if (f === refFrame) { f.W = I3.slice(); continue; }
+    const src = [], dst = [], ids = [], keep = [];
+    for (const p of points) {
+      const a = refFrame.pts.get(p.id), b = f.pts.get(p.id);
+      if (a && b) { src.push([a.u * W0, a.v * H0]); dst.push([b.u * W0, b.v * H0]); ids.push(p.id); keep.push(!!b.manual); }
+    }
+    if (!src.length) { f.W = I3.slice(); bare++; continue; }
+    const r = fitPoints(src, dst, model, thr, keep), W = mul3(mul3(Di, r.H), D); // your fixes are trusted
+    ids.forEach((id, k) => { f.pts.get(id).out = !r.inliers[k]; });
+    f.W = W.map((v) => v / W[8]);
+  }
+  if (st.tool !== 'points') status(points.length ? '' : 'No points yet: add some with the Points tool');
+}
+function scheduleAlign() {
+  clearTimeout(alignTimer);
+  alignTimer = setTimeout(() => { if (ptsMode()) runAlign(); }, 150);
+}
+function ptInfo() {
+  const f = frames[ptFrame];
+  $('#ptInfo').textContent = f ? `Frame ${ptFrame + 1}/${frames.length}${f === refFrame ? ' · ref' : ''} · ${points.length} pt${points.length === 1 ? '' : 's'}` : '';
+}
+function showPointsFrame() {
+  ptFrame = Math.min(Math.max(0, ptFrame), frames.length - 1);
+  view.width = ov.width = PW; view.height = ov.height = PH;
+  vctx.drawImage(frames[ptFrame].prev, 0, 0);
+  drawOverlay(); ptInfo();
+  $$('#frames .fr').forEach((r, i) => r.classList.toggle('cur', i === ptFrame));
+  status(frames[ptFrame] === refFrame ? 'Click to add a point · drag to move · Alt-click to delete' : 'Drag a point that’s off to fix it · ←/→ change frame');
+}
+function stepFrame(d) { if (!frames.length) return; ptFrame = (ptFrame + d + frames.length) % frames.length; render(); }
+function drawPoints() {
+  const f = frames[ptFrame], k = cssScale(), isRef = f === refFrame;
+  if (!f) return;
+  octx.font = `600 ${12 * k}px system-ui, sans-serif`;
+  points.forEach((p, i) => {
+    const q = f.pts.get(p.id);
+    if (!q) return;
+    const x = q.u * PW, y = q.v * PH;
+    const col = q.out ? '#ff6b6b' : isRef || q.manual ? '#ffffff' : q.score < 0.5 ? '#ffb347' : '#4fd1c5';
+    for (const [lw, c] of [[3.5 * k, 'rgba(0,0,0,.6)'], [1.6 * k, col]]) {
+      octx.lineWidth = lw; octx.strokeStyle = c; octx.beginPath();
+      octx.arc(x, y, 7 * k, 0, 7);
+      octx.moveTo(x - 12 * k, y); octx.lineTo(x - 3 * k, y); octx.moveTo(x + 3 * k, y); octx.lineTo(x + 12 * k, y);
+      octx.moveTo(x, y - 12 * k); octx.lineTo(x, y - 3 * k); octx.moveTo(x, y + 3 * k); octx.lineTo(x, y + 12 * k);
+      octx.stroke();
+    }
+    octx.lineWidth = 3 * k; octx.strokeStyle = 'rgba(0,0,0,.7)'; octx.strokeText(String(i + 1), x + 10 * k, y - 10 * k);
+    octx.fillStyle = col; octx.fillText(String(i + 1), x + 10 * k, y - 10 * k);
+  });
+}
+function hitPoint(p) {
+  const f = frames[ptFrame], r = 14 * cssScale();
+  let best = null, bd = r;
+  for (const pt of points) {
+    const q = f.pts.get(pt.id);
+    if (!q) continue;
+    const d = Math.hypot(q.u * PW - p.x, q.v * PH - p.y);
+    if (d < bd) { bd = d; best = pt; }
+  }
+  return best;
+}
+function pointsDown(e, p) {
+  const f = frames[ptFrame], hit = hitPoint(p);
+  if (e.altKey || e.button === 2) { if (hit) removePoint(hit.id); return; }
+  if (hit) drag = { kind: 'pt', id: hit.id };
+  else if (f === refFrame) {
+    // snap to the strongest corner within ~12 preview px, so the point lands on something trackable
+    const s = snapCorner(f.gray, clamp01(p.x / PW), clamp01(p.y / PH), Math.max(2, Math.round((12 * f.gray.w) / PW)));
+    if (s.strength < 2) { status('Not much detail here. Pick a corner, e.g. a roof or window edge'); return; }
+    const id = ++ptSeq;
+    points.push({ id });
+    f.pts.set(id, { u: s.u, v: s.v, score: 1, manual: true });
+    if (!ptsMode()) { st.alignModel = 'pts'; syncInputs(); }
+    drag = { kind: 'pt', id };
+  } else { status(`Add new points on the reference frame (frame ${refIdx() + 1})`); return; }
+  ov.setPointerCapture(e.pointerId);
+  drawOverlay(); ptInfo();
+}
+function movePoint(id, p) {
+  frames[ptFrame].pts.set(id, { u: clamp01(p.x / PW), v: clamp01(p.y / PH), score: 1, manual: true });
+  drawOverlay();
+}
+function pointMoved(id) {
+  const r = refIdx();
+  if (ptFrame === r) trackAll(id); else chainTrack(id, ptFrame, ptFrame > r ? 1 : -1);
+  drawOverlay(); scheduleAlign();
+}
+function removePoint(id) {
+  frames.forEach((f) => f.pts.delete(id));
+  points = points.filter((p) => p.id !== id);
+  drawOverlay(); ptInfo(); scheduleAlign();
+}
+$('#ptPrev').onclick = () => stepFrame(-1);
+$('#ptNext').onclick = () => stepFrame(1);
+$('#ptTrack').onclick = () => {
+  frames.forEach((f) => f.pts.forEach((q, id) => { if (f !== refFrame && !q.manual) f.pts.delete(id); })); // manual fixes stay
+  points.forEach((p) => trackAll(p.id));
+  drawOverlay(); scheduleAlign();
+};
+$('#ptClear').onclick = () => { frames.forEach((f) => f.pts.clear()); points = []; drawOverlay(); ptInfo(); scheduleAlign(); };
+
 /* ---------- Photo list ---------- */
+// offset of the image center in original pixels, plus rotation when there is any
+function describeW(W) {
+  const [u, v] = applyH(W, 0.5, 0.5), rot = (Math.atan2((W[3] * H0) / W0, W[0]) * 180) / Math.PI;
+  return `${Math.round((u - 0.5) * W0)}, ${Math.round((v - 0.5) * H0)}` + (Math.abs(rot) >= 0.05 ? ` · ${rot.toFixed(1)}°` : '');
+}
 function listFrames() {
   const L = $('#frames');
   L.textContent = '';
   frames.forEach((f, i) => {
-    const row = document.createElement('div'); row.className = 'fr';
+    const row = document.createElement('div'); row.className = 'fr' + (st.tool === 'points' ? ' pick' : '') + (st.tool === 'points' && i === ptFrame ? ' cur' : '');
     const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = f.on; cb.setAttribute('aria-label', 'Include in composite');
     cb.onchange = () => { f.on = cb.checked; relayout(); };
     const th = document.createElement('canvas'); th.width = 64; th.height = Math.max(1, Math.round((64 * PH) / PW));
     th.getContext('2d').drawImage(f.prev, 0, 0, th.width, th.height);
     const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = `${i + 1}. ${f.name}`; nm.title = f.name;
-    const sh = document.createElement('span'); sh.className = 'sh'; sh.textContent = st.align ? `${Math.round(f.s.x * W0)}, ${Math.round(f.s.y * H0)}` : '';
+    const sh = document.createElement('span'); sh.className = 'sh'; sh.textContent = st.alignModel !== 'off' ? describeW(f.W) : '';
     const up = document.createElement('button'); up.textContent = '↑'; up.setAttribute('aria-label', 'Move up'); up.disabled = i === 0;
     const dn = document.createElement('button'); dn.textContent = '↓'; dn.setAttribute('aria-label', 'Move down'); dn.disabled = i === frames.length - 1;
     up.onclick = () => { [frames[i - 1], frames[i]] = [frames[i], frames[i - 1]]; runAlign(); };
     dn.onclick = () => { [frames[i + 1], frames[i]] = [frames[i], frames[i + 1]]; runAlign(); };
+    th.onclick = nm.onclick = () => { if (st.tool === 'points') { ptFrame = i; render(); } };
     row.append(cb, th, nm, sh, up, dn);
     L.append(row);
   });
@@ -1146,7 +1757,7 @@ function listFrames() {
 }
 
 /* ---------- Settings bindings ---------- */
-const KEYS = ['n', 'cx', 'cy', 'ang', 'feather', 'rev', 'rows', 'cols', 'order', 'edge', 'align', 'brush', 'showMask', 'base', 'animFps', 'animDir', 'animLoop', 'animSmooth'];
+const KEYS = ['n', 'cx', 'cy', 'ang', 'feather', 'rev', 'rows', 'cols', 'order', 'edge', 'alignModel', 'brush', 'showMask', 'base', 'animFps', 'animDir', 'animLoop', 'animSmooth'];
 const PKEYS = ['roll', 'pitch', 'yaw', 'persp', 'scale', 'ox', 'oy'];
 // Number boxes next to the sliders show values in display units (percent keys as 0..100)
 const PCT = ['cx', 'cy', 'feather', 'ox', 'oy'];
@@ -1161,18 +1772,19 @@ function syncInputs() {
   }
   for (const k of PKEYS) { $('#p-' + k).value = st.proj[k]; setBox($('#o-p-' + k), k, st.proj[k]); }
   $('#panel').dataset.mode = st.mode;
+  $('#panel').dataset.tool = st.tool;
   $$('[data-mode-btn]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.modeBtn === st.mode)));
   $$('[data-tool]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tool === st.tool)));
-  ov.style.cursor = st.tool === 'center' ? 'crosshair' : st.tool === 'proj' ? 'move' : 'none';
+  ov.style.cursor = st.tool === 'center' || st.tool === 'points' ? 'crosshair' : st.tool === 'proj' ? 'move' : 'none';
   syncProjLabel();
   animInfo();
 }
 for (const k of KEYS) {
   const el = $('#' + k); if (!el) continue;
   el.addEventListener(el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input', () => {
-    st[k] = el.type === 'checkbox' ? el.checked : ['order', 'edge', 'animDir', 'animLoop'].includes(k) ? el.value : +el.value;
+    st[k] = el.type === 'checkbox' ? el.checked : ['order', 'edge', 'animDir', 'animLoop', 'alignModel'].includes(k) ? el.value : +el.value;
     syncInputs();
-    if (k === 'align') runAlign(); else if (k === 'brush' || k === 'showMask') drawOverlay(); else schedule();
+    if (k === 'alignModel') runAlign(); else if (k === 'brush' || k === 'showMask') drawOverlay(); else schedule();
   });
 }
 for (const k of PKEYS) {
@@ -1217,7 +1829,15 @@ const PROJ_PRESETS = {
 };
 $$('[data-proj]').forEach((b) => { b.onclick = () => { st.proj = { ...DEFAULT_PROJ, ...PROJ_PRESETS[b.dataset.proj] }; syncInputs(); schedule(); }; });
 $$('[data-mode-btn]').forEach((b) => { b.onclick = () => { st.mode = b.dataset.modeBtn; syncInputs(); schedule(); }; });
-$$('[data-tool]').forEach((b) => { b.onclick = () => { st.tool = b.dataset.tool; syncInputs(); drawOverlay(); }; });
+$$('[data-tool]').forEach((b) => {
+  b.onclick = () => {
+    const was = st.tool;
+    st.tool = b.dataset.tool;
+    if (st.tool === 'points' && was !== 'points') { setPlaying(false); ptFrame = refIdx(); }
+    syncInputs();
+    if ((was === 'points') !== (st.tool === 'points')) { listFrames(); render(); if (st.tool !== 'points') status(''); } else drawOverlay();
+  };
+});
 $('#shuffle').onclick = () => { st.seed++; st.order = 'random'; syncInputs(); schedule(); };
 const PRESETS = {
   same: { mode: 'rect', cx: 0.5, cy: 0.3, feather: 0 },
@@ -1369,8 +1989,7 @@ $('#export').onclick = async () => {
     for (const fi of used) {
       status(`Compositing ${++done}/${used.size}…`); await tick();
       const f = frames[fi], src = f.demo || (await createImageBitmap(f.file));
-      cx.clearRect(0, 0, ow, oh);
-      cx.drawImage(src, -(x0 + f.s.x) * EW, -(y0 + f.s.y) * EH, EW, EH);
+      drawWarped(cx, src, EW, EH, f.W, ow, oh);
       if (!f.demo && src.close) src.close();
       const d = cx.getImageData(0, 0, ow, oh).data, isBase = L.M && fi === L.base;
       for (let p = 0, q = 0, a = 0; p < n; p++, q += 4, a += 3) {

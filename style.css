@@ -83,6 +83,9 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border:0;border-radiu
 #panel[data-mode=rect] .g-center,#panel[data-mode=circle] .g-center,#panel[data-mode=angular] .g-center,
 #panel[data-mode=linear] .g-ang,#panel[data-mode=angular] .g-ang,#panel[data-mode=grid] .g-grid{display:block}
 #panel[data-mode=grid] .g-cont{display:none}
+.g-pts{display:none}#panel[data-tool=points] .g-pts{display:block}#panel[data-tool=points] .g-mask{display:none}
+.stepper{flex-wrap:nowrap}#ptInfo{flex:1;text-align:center;color:var(--soft);font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.fr.cur{background:var(--raise);border-radius:4px}.fr.pick .nm{cursor:pointer}
 
 /* dialogs */
 dialog{max-width:92vw;padding:16px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink)}

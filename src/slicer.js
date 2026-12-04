@@ -29,7 +29,7 @@ const PATTERNS = {
   circle(c, ar) {
     let md = 1e-6;
     for (const [u, v] of [[0, 0], [1, 0], [0, 1], [1, 1]]) md = Math.max(md, Math.hypot((u - c.cx) * ar, v - c.cy));
-    return (u, v) => Math.hypot((u - c.cx) * ar, v - c.cy) / md;
+    return (u, v) => { const dx = (u - c.cx) * ar, dy = v - c.cy; return Math.sqrt(dx * dx + dy * dy) / md; };
   },
   linear(c, ar) {
     const th = (c.ang * Math.PI) / 180, co = Math.cos(th), si = Math.sin(th);
@@ -92,31 +92,69 @@ export function buildLabels(w, h, c) {
     const lut = new Uint8Array(G);
     for (let k = 0; k < G; k++) lut[k] = pick(k, G);
     const far = lut[G - 1];
-    for (let y = 0; y < h; y++) {
+    // pattern coords (in cells) for one row of pixel centers plus one extra column; reused as the
+    // "row below" of the previous row, so every point is computed once
+    const rowUV = (y, U, V) => {
       const py = y + 0.5, bu = H[1] * py + H[2], bv = H[4] * py + H[5], bw = H[7] * py + H[8];
-      for (let x = 0, p = y * w; x < w; x++, p++) {
+      for (let x = 0; x <= w; x++) {
         const px = x + 0.5, W = H[6] * px + bw;
-        if (W <= 0) { A[p] = B[p] = far; continue; }
-        const u = (H[0] * px + bu) / W, v = (H[3] * px + bv) / W;
-        A[p] = B[p] = lut[cell(edgeI(Math.floor(v * R), R), edgeI(Math.floor(u * C), C))];
+        if (W > 0) { U[x] = ((H[0] * px + bu) / W) * C; V[x] = ((H[3] * px + bv) / W) * R; } else U[x] = V[x] = NaN;
       }
+    };
+    let U0 = new Float64Array(w + 1), V0 = new Float64Array(w + 1), U1 = new Float64Array(w + 1), V1 = new Float64Array(w + 1);
+    rowUV(0, U0, V0);
+    for (let y = 0; y < h; y++) {
+      rowUV(y + 1, U1, V1);
+      for (let x = 0, p = y * w; x < w; x++, p++) {
+        const uu = U0[x], vv = V0[x];
+        if (uu !== uu) { A[p] = B[p] = far; continue; } // NaN: behind the horizon
+        const ci = Math.floor(uu), ri = Math.floor(vv), own = lut[cell(edgeI(ri, R), edgeI(ci, C))];
+        A[p] = B[p] = own;
+        // anti-aliasing: within half a pixel of a cell edge, blend with the cell across it
+        const ax = U0[x + 1] - uu, ay = U1[x] - uu, bx = V0[x + 1] - vv, by = V1[x] - vv, du = Math.sqrt(ax * ax + ay * ay), dv = Math.sqrt(bx * bx + by * by);
+        if (!(du > 0 && dv > 0)) continue;
+        const fx = uu - ci, fy = vv - ri, ex = Math.min(fx, 1 - fx) / du, ey = Math.min(fy, 1 - fy) / dv, e = Math.min(ex, ey);
+        if (!(e < 0.5)) continue;
+        const nb = ex <= ey ? lut[cell(edgeI(ri, R), edgeI(ci + (fx < 0.5 ? -1 : 1), C))] : lut[cell(edgeI(ri + (fy < 0.5 ? -1 : 1), R), edgeI(ci, C))];
+        if (nb !== own) { B[p] = nb; WB[p] = Math.round((0.5 - e) * 255); }
+      }
+      [U0, U1] = [U1, U0]; [V0, V1] = [V1, V0];
     }
   } else {
-    const N = Math.max(1, c.n | 0), f = c.feather || 0, hf = f / 2;
+    const N = Math.max(1, c.n | 0), f = c.feather || 0;
     const tf = (PATTERNS[c.mode] || PATTERNS.rect)(c, w / h);
     const lut = new Uint8Array(N);
     for (let k = 0; k < N; k++) lut[k] = pick(k, N);
-    for (let y = 0; y < h; y++) {
+    const wrap = (d) => (d > 0.5 ? d - 1 : d < -0.5 ? d + 1 : d); // wedges wrap from 1 back to 0
+    const rowT = (y, T) => { // pattern t for one row of pixel centers plus one extra column
       const py = y + 0.5, bu = H[1] * py + H[2], bv = H[4] * py + H[5], bw = H[7] * py + H[8];
-      for (let x = 0, p = y * w; x < w; x++, p++) {
+      for (let x = 0; x <= w; x++) {
         const px = x + 0.5, W = H[6] * px + bw;
-        if (W <= 0) { A[p] = B[p] = lut[N - 1]; continue; }
-        const s = edgeT(tf((H[0] * px + bu) / W, (H[3] * px + bv) / W)) * N;
-        const k = s | 0, fr = s - k;
-        if (hf > 0 && fr > 1 - hf && k < N - 1) { A[p] = lut[k]; B[p] = lut[k + 1]; WB[p] = Math.round(((fr - 1 + hf) / f) * 255); }
-        else if (hf > 0 && fr < hf && k > 0) { A[p] = lut[k - 1]; B[p] = lut[k]; WB[p] = Math.round(((fr + hf) / f) * 255); }
-        else A[p] = B[p] = lut[k];
+        T[x] = W > 0 ? tf((H[0] * px + bu) / W, (H[3] * px + bv) / W) : NaN;
       }
+    };
+    let T0 = new Float64Array(w + 1), T1 = new Float64Array(w + 1);
+    rowT(0, T0);
+    for (let y = 0; y < h; y++) {
+      rowT(y + 1, T1);
+      for (let x = 0, p = y * w; x < w; x++, p++) {
+        const t = T0[x];
+        if (t !== t) { A[p] = B[p] = lut[N - 1]; continue; } // NaN: behind the horizon
+        // anti-aliasing: how much of the pattern one pixel spans (in slices); blend at least that wide
+        const tx = T0[x + 1], ty = T1[x];
+        let ds = 0;
+        if (tx === tx && ty === ty) { const gx = wrap(tx - t), gy = wrap(ty - t); ds = Math.min(1, N * Math.sqrt(gx * gx + gy * gy)); }
+        const fw = Math.max(f, ds), hw = fw / 2, s = edgeT(t) * N, k = s | 0, fr = s - k;
+        A[p] = B[p] = lut[k];
+        if (hw > 0 && fr > 1 - hw && k < N - 1) {
+          const wb = Math.round(((fr - 1 + hw) / fw) * 255);
+          if (wb > 0) { B[p] = lut[k + 1]; WB[p] = wb; }
+        } else if (hw > 0 && fr < hw && k > 0) {
+          const wb = Math.round(((fr + hw) / fw) * 255);
+          if (wb < 255) { A[p] = lut[k - 1]; WB[p] = wb; }
+        }
+      }
+      [T0, T1] = [T1, T0];
     }
   }
   return { A, B, WB, M: c.M || null, base: c.base };

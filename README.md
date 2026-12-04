@@ -10,7 +10,8 @@ Pure front end: no backend, no build step required, and your photos never leave 
 
 ## Features
 
-- **Auto-alignment**: each photo is turned into a gradient image, then a coarse-to-fine normalized cross-correlation (NCC) search over an image pyramid finds the per-frame shift, and the black borders left after alignment are cropped. Gradients are used instead of brightness because day and night shots differ hugely in brightness while edges barely change.
+- **Auto-alignment**: neighbouring photos are aligned pairwise on gradient images (day and night differ hugely in brightness, edges barely change) and the results are chained. A coarse-to-fine normalized cross-correlation (NCC) search finds the shift; ECC (enhanced correlation coefficient) then refines it into rotation + scale or a full perspective warp. A refinement that doesn't improve the match falls back to the shift. The largest rectangle every photo covers is kept as the crop. Modes: Off / Shift / Rotate + scale / Perspective / Points.
+- **Control points**: with the Points tool, click a few static features (roof or window corners) on the reference frame; clicks snap to the nearest strong corner. Each point is tracked through the other frames, neighbour to neighbour, with sub-pixel template matching on gradient images. Step through the frames (◀ ▶ or ←/→) and drag any point that is off; your fixes are kept and frames further out are re-tracked from them. Every frame's warp is fitted from its points (rotation + scale, or perspective with 4+ points), and badly tracked points are rejected as outliers.
 - **Frames from video**: pick (or drop in) a video, set a start, an end and a frame count, and evenly spaced JPEG frames are extracted and treated just like photos. The browser has to be able to decode the video; convert HEVC `.mov` files to H.264 MP4 first.
 - **Slice patterns**: concentric rectangles, concentric circles, stripes, wedges and a grid. The grid can be ordered row by row, snake, column by column, diagonal, rings (outside in) or random. Slice count, center, angle and edge feather are adjustable, and time can be reversed.
 - **2D projection**: the pattern is drawn on a flat plane, which is rotated (roll / pitch / yaw) in 3D and projected back with perspective. A grid can look tilted, lie flat as a floor or stand up as a side wall. Or switch to “Corners” tool and pull the four corners into any perspective.
@@ -50,12 +51,13 @@ index.html              UI
 style.css               Styles
 src/
   main.js               State, interaction, preview rendering, playback, export
-  align.js              Auto-alignment (gradient pyramid + NCC)
+  align.js              Shift search (gradient pyramid + NCC)
+  ecc.js                ECC refinement, control-point tracking and fitting, warping, crop geometry
   slicer.js             Slicing: pixel → pattern space → slice index → photo index; animation loop
   projection.js         Homographies, parametric 3D projection
   gif.js                GIF encoder (median-cut quantization + dithering + LZW)
   demo.js               Procedurally generated demo material
-test/*.test.mjs         Unit tests for projection, slicing, animation loops and GIF encoding (node --test)
+test/*.test.mjs         Unit tests for projection, slicing, alignment, animation loops and GIF encoding (node --test)
 scripts/build-single.mjs  Bundles everything into dist/time-slice.html
 start.bat               Windows: start a local server
 ```
@@ -66,7 +68,7 @@ For every output pixel `(x, y)`:
 
 1. Map it back to pattern space with the inverse homography of the projection, giving `(u, v)`. The projected plane is the unit square in pattern space.
 2. Evaluate `t = pattern(u, v)`. For concentric rectangles that is the relative distance to the center; for stripes, the projected length along a direction.
-3. `floor(t × slices)` gives the slice index, which is spread evenly across the photos. With feathering, pixels near a boundary blend the two neighbouring photos.
+3. `floor(t × slices)` gives the slice index, which is spread evenly across the photos. Pixels that a boundary passes through blend the two neighbouring photos by coverage (anti-aliasing); feathering widens that blend.
 
 Playback shifts the slice → photo mapping by one photo per step, so the whole pattern of time moves outward (or inward).
 
@@ -74,8 +76,7 @@ To add a new pattern, add a function returning `t` to `PATTERNS` in `src/slicer.
 
 ## Limitations and ideas
 
-- Alignment only corrects **translation**. Hand-held shots also rotate or change perspective between frames; that needs feature points (ORB/AKAZE) and RANSAC to estimate a homography, e.g. with OpenCV.js.
-- Hard edges after projection aren't anti-aliased. Add a little feather, or export large and downscale.
+- ECC refines from a shift guess, so very large rotations (more than a few degrees between neighbouring frames) or big moving objects can still defeat it. Use control points for those.
 - Browsers may not decode HEIC; convert to JPEG first.
 - GIFs are limited to 256 colours per frame and can get large; MP4/WebM export would be smaller and look better.
 
