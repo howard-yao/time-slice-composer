@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>时间切片合成器</title>
+<meta name="description" content="在浏览器里把同一机位的多张照片自动对齐，并按可投影、可旋转的图案做时间切片合成。">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>时间切片合成器</h1>
+  <span class="sub">同一机位的多张照片 → 自动对齐 → 按可投影的图案切片拼成一张</span>
+</header>
+<main>
+<div class="stage">
+  <div class="wrap" id="wrap"><canvas id="view" width="4" height="3"></canvas><canvas id="ov" width="4" height="3"></canvas></div>
+  <div id="empty" hidden>把照片或视频拖到这里，或点右侧「添加照片」「从视频截取」</div>
+  <p class="note" id="demoNote">当前是程序生成的示例：12 帧从白天到夜晚，故意带了随机抖动，建筑已画好保留区。拖入你自己的照片就会替换它。</p>
+  <p id="status" aria-live="polite"></p>
+</div>
+
+<aside class="panel" id="panel" data-mode="rect">
+  <section>
+    <h2>1 · 照片 <small id="count"></small></h2>
+    <div class="seg">
+      <label class="btn" for="file">添加照片</label>
+      <input type="file" id="file" accept="image/*" multiple hidden>
+      <label class="btn" for="vfile">从视频截取</label>
+      <input type="file" id="vfile" accept="video/*" hidden>
+      <button class="btn" data-sort="name">按文件名</button>
+      <button class="btn" data-sort="time">按修改时间</button>
+      <button class="btn" data-sort="rev">倒序</button>
+    </div>
+    <div class="seg"><button class="btn" id="demo">载入示例</button><button class="btn" id="clear">清空</button></div>
+    <div class="fl" id="frames"></div>
+    <p class="hint">勾选决定哪些照片参与；顺序就是时间顺序（↑↓ 调整）。右侧数字是对齐位移（原图像素）。</p>
+  </section>
+
+  <section>
+    <h2>2 · 对齐</h2>
+    <label class="chk"><input type="checkbox" id="align"> 自动对齐（逐帧平移，自动裁掉黑边）</label>
+  </section>
+
+  <section>
+    <h2>3 · 切片图案</h2>
+    <div class="seg">
+      <button class="btn" data-mode-btn="rect">同心矩形</button>
+      <button class="btn" data-mode-btn="circle">同心圆</button>
+      <button class="btn" data-mode-btn="linear">条带</button>
+      <button class="btn" data-mode-btn="angular">扇形</button>
+      <button class="btn" data-mode-btn="grid">方格</button>
+    </div>
+    <div class="g-cont">
+      <div class="row"><label for="n">切片数</label><input type="range" id="n" min="2" max="64" step="1"><output id="o-n"></output></div>
+      <div class="row"><label for="feather">边缘羽化</label><input type="range" id="feather" min="0" max="1" step="0.05"><output id="o-feather"></output></div>
+    </div>
+    <div class="g-center">
+      <div class="row"><label for="cx">中心 X</label><input type="range" id="cx" min="0" max="1" step="0.01"><output id="o-cx"></output></div>
+      <div class="row"><label for="cy">中心 Y</label><input type="range" id="cy" min="0" max="1" step="0.01"><output id="o-cy"></output></div>
+    </div>
+    <div class="g-ang">
+      <div class="row"><label for="ang">角度</label><input type="range" id="ang" min="0" max="360" step="1"><output id="o-ang"></output></div>
+    </div>
+    <div class="g-grid">
+      <div class="row"><label for="rows">行</label><input type="range" id="rows" min="1" max="20" step="1"><output id="o-rows"></output></div>
+      <div class="row"><label for="cols">列</label><input type="range" id="cols" min="1" max="20" step="1"><output id="o-cols"></output></div>
+      <div class="row"><label for="order">排列</label><select id="order">
+        <option value="row">逐行</option><option value="snake">蛇形</option><option value="col">逐列</option>
+        <option value="diag">对角线</option><option value="ring">由外向内圈</option><option value="random">随机</option></select></div>
+      <button class="btn" id="shuffle" style="margin-top:4px">重新打乱（随机排列）</button>
+    </div>
+    <div class="row"><label for="edge">超出范围</label><select id="edge">
+      <option value="mirror">镜像延续</option><option value="repeat">重复平铺</option><option value="clamp">停在首尾</option></select></div>
+    <label class="chk"><input type="checkbox" id="rev"> 反转时间方向</label>
+    <div class="seg" style="margin-top:6px">
+      <button class="btn" data-preset="same">示例同款</button>
+      <button class="btn" data-preset="strips">竖条</button>
+      <button class="btn" data-preset="soft">柔和渐变</button>
+      <button class="btn" data-preset="grid">方格拼贴</button>
+      <button class="btn" data-preset="clock">时钟扇形</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>4 · 投影 <small id="projState"></small></h2>
+    <div class="row"><label for="p-roll">旋转</label><input type="range" id="p-roll" min="-180" max="180" step="1"><output id="o-p-roll"></output></div>
+    <div class="row"><label for="p-pitch">俯仰</label><input type="range" id="p-pitch" min="-80" max="80" step="1"><output id="o-p-pitch"></output></div>
+    <div class="row"><label for="p-yaw">偏航</label><input type="range" id="p-yaw" min="-80" max="80" step="1"><output id="o-p-yaw"></output></div>
+    <div class="row"><label for="p-persp">透视强度</label><input type="range" id="p-persp" min="0" max="1.5" step="0.05"><output id="o-p-persp"></output></div>
+    <div class="row"><label for="p-scale">缩放</label><input type="range" id="p-scale" min="0.2" max="4" step="0.05"><output id="o-p-scale"></output></div>
+    <div class="row"><label for="p-ox">位置 X</label><input type="range" id="p-ox" min="-0.5" max="1.5" step="0.01"><output id="o-p-ox"></output></div>
+    <div class="row"><label for="p-oy">位置 Y</label><input type="range" id="p-oy" min="-0.5" max="1.5" step="0.01"><output id="o-p-oy"></output></div>
+    <div class="seg" style="margin-top:6px">
+      <button class="btn" data-proj="reset">重置</button>
+      <button class="btn" data-proj="tilt45">斜放 45°</button>
+      <button class="btn" data-proj="ceiling">天花板透视</button>
+      <button class="btn" data-proj="floor">地板透视</button>
+      <button class="btn" data-proj="wall">侧墙透视</button>
+    </div>
+    <p class="hint">图案先画在一块平面上，再把这块平面在 3D 里转动、投回画面。也可以用下面的「拖动四角」直接拉投影框。</p>
+  </section>
+
+  <section>
+    <h2>5 · 在预览上操作</h2>
+    <div class="seg">
+      <button class="btn" data-tool="center">点选中心</button>
+      <button class="btn" data-tool="proj">拖动四角</button>
+      <button class="btn" data-tool="brush">画保留区</button>
+      <button class="btn" data-tool="erase">擦除</button>
+    </div>
+    <div class="row"><label for="brush">笔刷</label><input type="range" id="brush" min="4" max="140" step="1"><output id="o-brush"></output></div>
+    <div class="row"><label for="base">保留区用</label><select id="base"></select></div>
+    <label class="chk"><input type="checkbox" id="showMask"> 一直显示保留区（粉色）</label>
+    <div class="seg"><button class="btn" id="undo">撤销笔刷</button><button class="btn" id="clearMask">清除保留区</button></div>
+    <p class="hint">保留区里不切片，整块取自同一张照片：比如建筑都用夜景那张，只切天空。拖动四角时，按住角点拉单个角，按在框内拖动整个框。</p>
+  </section>
+
+  <section>
+    <h2>6 · 播放与动图 <small id="animInfo"></small></h2>
+    <div class="seg"><button class="btn" id="play" aria-pressed="false">播放</button><button class="btn" id="animReset">回到第 0 步</button></div>
+    <div class="row"><label for="animFps">速度</label><input type="range" id="animFps" min="1" max="30" step="1"><output id="o-animFps"></output></div>
+    <div class="row"><label for="animDir">方向</label><select id="animDir"><option value="out">向外扩散</option><option value="in">向内收拢</option></select></div>
+    <div class="row"><label for="animLoop">循环</label><select id="animLoop"><option value="pingpong">往返（没有跳变）</option><option value="loop">首尾相接</option></select></div>
+    <label class="chk"><input type="checkbox" id="animSmooth"> 步与步之间平滑过渡</label>
+    <p class="hint">每走一步，所有切片里的照片整体往外（或往里）挪一张，时间像波纹一样一圈圈传出去。「往返」走到最后一张会折回来；「首尾相接」从最后一张直接跳回第一张。保留区不参与播放。暂停在第几步，下面的静态导出就是第几步的画面。</p>
+    <div class="two" style="margin:10px 0 8px"><select id="gifSize" aria-label="动图尺寸"><option value="480">长边 480</option><option value="720" selected>长边 720</option><option value="0">预览尺寸</option></select>
+      <label class="chk" style="margin:0"><input type="checkbox" id="gifDither" checked> 抖动（减少色带）</label></div>
+    <button class="btn pri" id="gifExport">导出 GIF<span id="gifInfo"></span></button>
+  </section>
+
+  <section>
+    <h2>7 · 导出</h2>
+    <div class="two">
+      <select id="exSize" aria-label="导出尺寸"><option value="0">原图尺寸</option><option value="4096">长边 4096</option><option value="2048">长边 2048</option></select>
+      <select id="fmt" aria-label="格式"><option value="jpg">JPEG</option><option value="png">PNG</option></select>
+    </div>
+    <button class="btn pri" id="export">导出合成图</button>
+    <p class="hint">导出时逐张解码原图重新合成，不受预览分辨率限制。所有处理都在本机浏览器里完成，照片不会上传。</p>
+  </section>
+</aside>
+</main>
+<dialog id="vdlg" aria-labelledby="vdlgT">
+  <h2 id="vdlgT">从视频截取帧 <small id="vInfo"></small></h2>
+  <video id="vid" controls muted playsinline preload="auto"></video>
+  <div class="vgrid">
+    <label for="vStart">起点</label><input type="number" id="vStart" min="0" step="0.1" inputmode="decimal"><button class="btn" type="button" id="vSetStart">设为当前位置</button>
+    <label for="vEnd">终点</label><input type="number" id="vEnd" min="0" step="0.1" inputmode="decimal"><button class="btn" type="button" id="vSetEnd">设为当前位置</button>
+    <label for="vCount">张数</label><input type="number" id="vCount" min="2" max="255" step="1"><span id="vStep" class="hint"></span>
+  </div>
+  <p class="hint">在起点和终点之间均匀截取（单位：秒）。拖动视频进度条找到位置，再点「设为当前位置」。</p>
+  <label class="chk"><input type="checkbox" id="vReplace" checked> 替换当前照片（不勾则追加到列表末尾）</label>
+  <p id="vMsg" class="hint" aria-live="polite"></p>
+  <div class="seg vbtns"><button class="btn" type="button" id="vCancel">取消</button><button class="btn pri" type="button" id="vGo">开始截取</button></div>
+</dialog>
+<dialog id="dlg"><p style="margin:0 0 10px">如果没有自动下载：右键或长按图片「另存为」。</p><img id="dlgImg" alt="导出的合成图"><form method="dialog" style="margin-top:10px;text-align:right"><button class="btn">关闭</button></form></dialog>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+{
+  "name": "time-slice",
+  "version": "1.0.0",
+  "description": "在浏览器里把多张同机位照片自动对齐，并按可投影的图案做时间切片合成",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test",
+    "build": "node scripts/build-single.mjs",
+    "start": "python3 -m http.server 8000"
+  }
+}

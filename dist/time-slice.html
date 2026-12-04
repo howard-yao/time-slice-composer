@@ -1,0 +1,1395 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>时间切片合成器</title>
+<meta name="description" content="在浏览器里把同一机位的多张照片自动对齐，并按可投影、可旋转的图案做时间切片合成。">
+<style>
+/* VOICE: 安静、专业的暗房工具，照片永远是主角
+   IDEA: 灯箱上的一叠底片，用一把可换刀模、可倾斜的切刀来拼
+   PICTURE: 大幅实时合成预览，叠加投影框、中心十字与保留区蒙版
+   COLOUR and TYPE: 夜空墨色底，暮色粉作唯一强调；系统中文黑体
+   LAYOUT: 左预览右参数，窄屏上下堆叠 */
+:root{color-scheme:light dark;--bg:light-dark(#eceef2,#0c1017);--panel:light-dark(#fff,#151b25);--ink:light-dark(#121722,#e4e9f1);--mute:light-dark(#5a6374,#8d98aa);--line:light-dark(#d8dce4,#253043);--acc:#ff4f86}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 -apple-system,"PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei",sans-serif;overflow-x:clip}
+button,select,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+header{display:flex;gap:6px 14px;align-items:baseline;flex-wrap:wrap;padding:18px max(3vw,14px) 10px}
+h1{font-size:24px;line-height:1.1;margin:0;font-weight:700}
+.sub{color:var(--mute);font-size:14px}
+header a{margin-left:auto;color:var(--mute);font-size:14px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 350px;gap:16px;padding:0 max(3vw,14px) 28px;align-items:start}
+.stage{position:sticky;top:12px;background:#05070b;border-radius:12px;padding:12px;display:grid;place-items:center;min-height:320px;gap:10px}
+.wrap{position:relative;display:inline-block;line-height:0}
+#view{display:block;max-width:100%;max-height:calc(100vh - 150px);border-radius:4px}
+#ov{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
+#empty{color:#9aa6b8;text-align:center;padding:60px 20px;font-size:16px}
+.note{margin:0;color:#9aa6b8;font-size:13px;text-align:center;line-height:1.5}
+#status{color:#cfd7e3;font-size:13px;min-height:1.5em;margin:0;text-align:center}
+.drag .stage{outline:3px dashed var(--acc);outline-offset:-6px}
+@media(max-width:880px){main{grid-template-columns:minmax(0,1fr)}.stage{position:static}#view{max-height:70vh}}
+
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.panel section{padding:14px 16px;border-top:1px solid var(--line)}
+.panel section:first-child{border-top:0}
+h2{font-size:14px;margin:0 0 10px;font-weight:650;display:flex;justify-content:space-between;gap:8px}
+h2 small{font-weight:400;color:var(--mute)}
+.row{display:grid;grid-template-columns:4.6em minmax(0,1fr) 3.6em;align-items:center;gap:8px;margin:4px 0;font-size:14px}
+.row output{text-align:right;font-variant-numeric:tabular-nums;color:var(--mute);white-space:nowrap}
+.row select{grid-column:span 2}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+select{width:100%;min-height:34px;border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:4px 8px}
+.chk{display:flex;align-items:center;gap:8px;margin:6px 0;font-size:14px;min-height:30px}
+.chk input{width:18px;height:18px;accent-color:var(--acc)}
+.seg{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.btn{min-height:36px;padding:5px 11px;border:1px solid var(--line);background:transparent;border-radius:8px;cursor:pointer;font-size:14px;display:inline-flex;align-items:center}
+.btn:hover{border-color:var(--mute)}
+.btn[aria-pressed=true]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600;width:100%;min-height:44px;justify-content:center}
+.btn:disabled{opacity:.5;cursor:default}
+#gifInfo{font-weight:400;opacity:.85;margin-left:8px}
+.hint{color:var(--mute);font-size:13px;margin:6px 0 0}
+.tag{font-size:12px;color:var(--acc);font-weight:500}
+.fl{max-height:230px;overflow:auto;display:grid;gap:4px;margin-top:8px}
+.fr{display:grid;grid-template-columns:auto 48px minmax(0,1fr) auto 30px 30px;gap:6px;align-items:center;font-size:13px}
+.fr canvas{width:48px;height:auto;border-radius:3px;display:block}
+.fr .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fr .sh{color:var(--mute);font-variant-numeric:tabular-nums;white-space:nowrap;font-size:12px}
+.fr button{min-height:30px;padding:0;border:1px solid var(--line);background:transparent;border-radius:6px;cursor:pointer}
+.g-center,.g-ang,.g-grid{display:none}
+#panel[data-mode=rect] .g-center,#panel[data-mode=circle] .g-center,#panel[data-mode=angular] .g-center,
+#panel[data-mode=linear] .g-ang,#panel[data-mode=angular] .g-ang,#panel[data-mode=grid] .g-grid{display:block}
+#panel[data-mode=grid] .g-cont{display:none}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+dialog{border:0;border-radius:12px;padding:14px;background:var(--panel);color:var(--ink);max-width:92vw}
+dialog img{display:block;max-width:86vw;max-height:72vh}
+#vdlg{width:min(760px,92vw)}
+#vdlg video{display:block;width:100%;max-height:48vh;background:#000;border-radius:8px;margin-bottom:10px}
+.vgrid{display:grid;grid-template-columns:3em minmax(0,1fr) auto;gap:8px;align-items:center;font-size:14px}
+.vgrid input{min-height:36px;width:100%;border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:4px 8px;font-size:16px}
+.vbtns{justify-content:flex-end;margin:8px 0 0}.vbtns .pri{width:auto;padding-inline:18px}
+</style>
+</head>
+<body>
+<header>
+  <h1>时间切片合成器</h1>
+  <span class="sub">同一机位的多张照片 → 自动对齐 → 按可投影的图案切片拼成一张</span>
+</header>
+<main>
+<div class="stage">
+  <div class="wrap" id="wrap"><canvas id="view" width="4" height="3"></canvas><canvas id="ov" width="4" height="3"></canvas></div>
+  <div id="empty" hidden>把照片或视频拖到这里，或点右侧「添加照片」「从视频截取」</div>
+  <p class="note" id="demoNote">当前是程序生成的示例：12 帧从白天到夜晚，故意带了随机抖动，建筑已画好保留区。拖入你自己的照片就会替换它。</p>
+  <p id="status" aria-live="polite"></p>
+</div>
+
+<aside class="panel" id="panel" data-mode="rect">
+  <section>
+    <h2>1 · 照片 <small id="count"></small></h2>
+    <div class="seg">
+      <label class="btn" for="file">添加照片</label>
+      <input type="file" id="file" accept="image/*" multiple hidden>
+      <label class="btn" for="vfile">从视频截取</label>
+      <input type="file" id="vfile" accept="video/*" hidden>
+      <button class="btn" data-sort="name">按文件名</button>
+      <button class="btn" data-sort="time">按修改时间</button>
+      <button class="btn" data-sort="rev">倒序</button>
+    </div>
+    <div class="seg"><button class="btn" id="demo">载入示例</button><button class="btn" id="clear">清空</button></div>
+    <div class="fl" id="frames"></div>
+    <p class="hint">勾选决定哪些照片参与；顺序就是时间顺序（↑↓ 调整）。右侧数字是对齐位移（原图像素）。</p>
+  </section>
+
+  <section>
+    <h2>2 · 对齐</h2>
+    <label class="chk"><input type="checkbox" id="align"> 自动对齐（逐帧平移，自动裁掉黑边）</label>
+  </section>
+
+  <section>
+    <h2>3 · 切片图案</h2>
+    <div class="seg">
+      <button class="btn" data-mode-btn="rect">同心矩形</button>
+      <button class="btn" data-mode-btn="circle">同心圆</button>
+      <button class="btn" data-mode-btn="linear">条带</button>
+      <button class="btn" data-mode-btn="angular">扇形</button>
+      <button class="btn" data-mode-btn="grid">方格</button>
+    </div>
+    <div class="g-cont">
+      <div class="row"><label for="n">切片数</label><input type="range" id="n" min="2" max="64" step="1"><output id="o-n"></output></div>
+      <div class="row"><label for="feather">边缘羽化</label><input type="range" id="feather" min="0" max="1" step="0.05"><output id="o-feather"></output></div>
+    </div>
+    <div class="g-center">
+      <div class="row"><label for="cx">中心 X</label><input type="range" id="cx" min="0" max="1" step="0.01"><output id="o-cx"></output></div>
+      <div class="row"><label for="cy">中心 Y</label><input type="range" id="cy" min="0" max="1" step="0.01"><output id="o-cy"></output></div>
+    </div>
+    <div class="g-ang">
+      <div class="row"><label for="ang">角度</label><input type="range" id="ang" min="0" max="360" step="1"><output id="o-ang"></output></div>
+    </div>
+    <div class="g-grid">
+      <div class="row"><label for="rows">行</label><input type="range" id="rows" min="1" max="20" step="1"><output id="o-rows"></output></div>
+      <div class="row"><label for="cols">列</label><input type="range" id="cols" min="1" max="20" step="1"><output id="o-cols"></output></div>
+      <div class="row"><label for="order">排列</label><select id="order">
+        <option value="row">逐行</option><option value="snake">蛇形</option><option value="col">逐列</option>
+        <option value="diag">对角线</option><option value="ring">由外向内圈</option><option value="random">随机</option></select></div>
+      <button class="btn" id="shuffle" style="margin-top:4px">重新打乱（随机排列）</button>
+    </div>
+    <div class="row"><label for="edge">超出范围</label><select id="edge">
+      <option value="mirror">镜像延续</option><option value="repeat">重复平铺</option><option value="clamp">停在首尾</option></select></div>
+    <label class="chk"><input type="checkbox" id="rev"> 反转时间方向</label>
+    <div class="seg" style="margin-top:6px">
+      <button class="btn" data-preset="same">示例同款</button>
+      <button class="btn" data-preset="strips">竖条</button>
+      <button class="btn" data-preset="soft">柔和渐变</button>
+      <button class="btn" data-preset="grid">方格拼贴</button>
+      <button class="btn" data-preset="clock">时钟扇形</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>4 · 投影 <small id="projState"></small></h2>
+    <div class="row"><label for="p-roll">旋转</label><input type="range" id="p-roll" min="-180" max="180" step="1"><output id="o-p-roll"></output></div>
+    <div class="row"><label for="p-pitch">俯仰</label><input type="range" id="p-pitch" min="-80" max="80" step="1"><output id="o-p-pitch"></output></div>
+    <div class="row"><label for="p-yaw">偏航</label><input type="range" id="p-yaw" min="-80" max="80" step="1"><output id="o-p-yaw"></output></div>
+    <div class="row"><label for="p-persp">透视强度</label><input type="range" id="p-persp" min="0" max="1.5" step="0.05"><output id="o-p-persp"></output></div>
+    <div class="row"><label for="p-scale">缩放</label><input type="range" id="p-scale" min="0.2" max="4" step="0.05"><output id="o-p-scale"></output></div>
+    <div class="row"><label for="p-ox">位置 X</label><input type="range" id="p-ox" min="-0.5" max="1.5" step="0.01"><output id="o-p-ox"></output></div>
+    <div class="row"><label for="p-oy">位置 Y</label><input type="range" id="p-oy" min="-0.5" max="1.5" step="0.01"><output id="o-p-oy"></output></div>
+    <div class="seg" style="margin-top:6px">
+      <button class="btn" data-proj="reset">重置</button>
+      <button class="btn" data-proj="tilt45">斜放 45°</button>
+      <button class="btn" data-proj="ceiling">天花板透视</button>
+      <button class="btn" data-proj="floor">地板透视</button>
+      <button class="btn" data-proj="wall">侧墙透视</button>
+    </div>
+    <p class="hint">图案先画在一块平面上，再把这块平面在 3D 里转动、投回画面。也可以用下面的「拖动四角」直接拉投影框。</p>
+  </section>
+
+  <section>
+    <h2>5 · 在预览上操作</h2>
+    <div class="seg">
+      <button class="btn" data-tool="center">点选中心</button>
+      <button class="btn" data-tool="proj">拖动四角</button>
+      <button class="btn" data-tool="brush">画保留区</button>
+      <button class="btn" data-tool="erase">擦除</button>
+    </div>
+    <div class="row"><label for="brush">笔刷</label><input type="range" id="brush" min="4" max="140" step="1"><output id="o-brush"></output></div>
+    <div class="row"><label for="base">保留区用</label><select id="base"></select></div>
+    <label class="chk"><input type="checkbox" id="showMask"> 一直显示保留区（粉色）</label>
+    <div class="seg"><button class="btn" id="undo">撤销笔刷</button><button class="btn" id="clearMask">清除保留区</button></div>
+    <p class="hint">保留区里不切片，整块取自同一张照片：比如建筑都用夜景那张，只切天空。拖动四角时，按住角点拉单个角，按在框内拖动整个框。</p>
+  </section>
+
+  <section>
+    <h2>6 · 播放与动图 <small id="animInfo"></small></h2>
+    <div class="seg"><button class="btn" id="play" aria-pressed="false">播放</button><button class="btn" id="animReset">回到第 0 步</button></div>
+    <div class="row"><label for="animFps">速度</label><input type="range" id="animFps" min="1" max="30" step="1"><output id="o-animFps"></output></div>
+    <div class="row"><label for="animDir">方向</label><select id="animDir"><option value="out">向外扩散</option><option value="in">向内收拢</option></select></div>
+    <div class="row"><label for="animLoop">循环</label><select id="animLoop"><option value="pingpong">往返（没有跳变）</option><option value="loop">首尾相接</option></select></div>
+    <label class="chk"><input type="checkbox" id="animSmooth"> 步与步之间平滑过渡</label>
+    <p class="hint">每走一步，所有切片里的照片整体往外（或往里）挪一张，时间像波纹一样一圈圈传出去。「往返」走到最后一张会折回来；「首尾相接」从最后一张直接跳回第一张。保留区不参与播放。暂停在第几步，下面的静态导出就是第几步的画面。</p>
+    <div class="two" style="margin:10px 0 8px"><select id="gifSize" aria-label="动图尺寸"><option value="480">长边 480</option><option value="720" selected>长边 720</option><option value="0">预览尺寸</option></select>
+      <label class="chk" style="margin:0"><input type="checkbox" id="gifDither" checked> 抖动（减少色带）</label></div>
+    <button class="btn pri" id="gifExport">导出 GIF<span id="gifInfo"></span></button>
+  </section>
+
+  <section>
+    <h2>7 · 导出</h2>
+    <div class="two">
+      <select id="exSize" aria-label="导出尺寸"><option value="0">原图尺寸</option><option value="4096">长边 4096</option><option value="2048">长边 2048</option></select>
+      <select id="fmt" aria-label="格式"><option value="jpg">JPEG</option><option value="png">PNG</option></select>
+    </div>
+    <button class="btn pri" id="export">导出合成图</button>
+    <p class="hint">导出时逐张解码原图重新合成，不受预览分辨率限制。所有处理都在本机浏览器里完成，照片不会上传。</p>
+  </section>
+</aside>
+</main>
+<dialog id="vdlg" aria-labelledby="vdlgT">
+  <h2 id="vdlgT">从视频截取帧 <small id="vInfo"></small></h2>
+  <video id="vid" controls muted playsinline preload="auto"></video>
+  <div class="vgrid">
+    <label for="vStart">起点</label><input type="number" id="vStart" min="0" step="0.1" inputmode="decimal"><button class="btn" type="button" id="vSetStart">设为当前位置</button>
+    <label for="vEnd">终点</label><input type="number" id="vEnd" min="0" step="0.1" inputmode="decimal"><button class="btn" type="button" id="vSetEnd">设为当前位置</button>
+    <label for="vCount">张数</label><input type="number" id="vCount" min="2" max="255" step="1"><span id="vStep" class="hint"></span>
+  </div>
+  <p class="hint">在起点和终点之间均匀截取（单位：秒）。拖动视频进度条找到位置，再点「设为当前位置」。</p>
+  <label class="chk"><input type="checkbox" id="vReplace" checked> 替换当前照片（不勾则追加到列表末尾）</label>
+  <p id="vMsg" class="hint" aria-live="polite"></p>
+  <div class="seg vbtns"><button class="btn" type="button" id="vCancel">取消</button><button class="btn pri" type="button" id="vGo">开始截取</button></div>
+</dialog>
+<dialog id="dlg"><p style="margin:0 0 10px">如果没有自动下载：右键或长按图片「另存为」。</p><img id="dlgImg" alt="导出的合成图"><form method="dialog" style="margin-top:10px;text-align:right"><button class="btn">关闭</button></form></dialog>
+<script type="module">
+// ---- src/projection.js ----
+// 2D 投影：把「图案空间」的单位正方形 (0..1, 0..1) 映射到画面上的任意四边形。
+// 切片图案都在图案空间里定义，再通过单应矩阵（homography）投到画面上，
+// 所以方格、条带、同心矩形都能被旋转、透视、拉伸。
+
+const DEG = Math.PI / 180;
+
+const DEFAULT_PROJ = {
+  roll: 0,    // 画面内旋转（度）
+  pitch: 0,   // 俯仰：正值 = 上边往远处倒
+  yaw: 0,     // 偏航：正值 = 右边往远处倒
+  persp: 0.5, // 透视强度 0 = 正交（无近大远小）
+  scale: 1,   // 图案平面大小（1 = 刚好铺满画面）
+  ox: 0.5,    // 图案中心在画面上的位置（0..1）
+  oy: 0.5,
+  quad: null, // 自定义四角（归一化坐标），非 null 时覆盖上面的参数
+};
+
+/**
+ * 单位正方形 → 四边形 的单应矩阵（Heckbert 闭式解）。
+ * q: [[x0,y0],[x1,y1],[x2,y2],[x3,y3]] 依次对应 (0,0) (1,0) (1,1) (0,1)。
+ * 返回行优先 3×3 数组，(u,v,1) → (x·w, y·w, w)。
+ */
+function homographyFromQuad(q) {
+  const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = q;
+  const dx1 = x1 - x2, dx2 = x3 - x2, dx3 = x0 - x1 + x2 - x3;
+  const dy1 = y1 - y2, dy2 = y3 - y2, dy3 = y0 - y1 + y2 - y3;
+  const den = dx1 * dy2 - dx2 * dy1;
+  let g = 0, h = 0;
+  if (Math.abs(den) > 1e-12) {
+    g = (dx3 * dy2 - dx2 * dy3) / den;
+    h = (dx1 * dy3 - dx3 * dy1) / den;
+  }
+  return [
+    x1 - x0 + g * x1, x3 - x0 + h * x3, x0,
+    y1 - y0 + g * y1, y3 - y0 + h * y3, y0,
+    g, h, 1,
+  ];
+}
+
+/** 3×3 矩阵求逆；奇异时返回 null。 */
+function invert3(m) {
+  const [a, b, c, d, e, f, g, h, i] = m;
+  const A = e * i - f * h, B = -(d * i - f * g), C = d * h - e * g;
+  const det = a * A + b * B + c * C;
+  if (Math.abs(det) < 1e-14) return null;
+  const k = 1 / det;
+  return [
+    A * k, -(b * i - c * h) * k, (b * f - c * e) * k,
+    B * k, (a * i - c * g) * k, -(a * f - c * d) * k,
+    C * k, -(a * h - b * g) * k, (a * e - b * d) * k,
+  ];
+}
+
+/** 用矩阵变换一个点，返回 [x, y, w]；w ≤ 0 表示点在地平线之后。 */
+function applyH(m, x, y) {
+  const w = m[6] * x + m[7] * y + m[8];
+  return [(m[0] * x + m[1] * y + m[2]) / w, (m[3] * x + m[4] * y + m[5]) / w, w];
+}
+
+/**
+ * 参数化投影：把一个 scale·w × scale·h 的矩形平面在 3D 里依次做
+ * roll（绕 z）、pitch（绕 x）、yaw（绕 y）旋转，再用针孔相机投回画面。
+ * 返回画面像素坐标下的四个角。
+ */
+function quadFromParams(p, w, h) {
+  const hw = (p.scale * w) / 2, hh = (p.scale * h) / 2;
+  const cx = p.ox * w, cy = p.oy * h;
+  const r = p.roll * DEG, pi = p.pitch * DEG, ya = p.yaw * DEG;
+  const f = p.persp > 1e-3 ? (Math.max(w, h) * 0.9) / p.persp : Infinity;
+  return [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(([x, y]) => {
+    // roll
+    let X = x * Math.cos(r) - y * Math.sin(r);
+    let Y = x * Math.sin(r) + y * Math.cos(r);
+    // pitch：上边（Y<0）往远处倒
+    let Z = -Y * Math.sin(pi);
+    Y = Y * Math.cos(pi);
+    // yaw：右边（X>0）往远处倒
+    const X2 = X * Math.cos(ya) - Z * Math.sin(ya);
+    Z = Z * Math.cos(ya) + X * Math.sin(ya);
+    X = X2;
+    if (!Number.isFinite(f)) return [cx + X, cy + Y];
+    const zz = Math.max(f + Z, f * 0.05);
+    return [cx + (f * X) / zz, cy + (f * Y) / zz];
+  });
+}
+
+/** 当前投影在 w×h 画面上的四个角（像素）。 */
+function quadPx(p, w, h) {
+  return p.quad ? p.quad.map(([u, v]) => [u * w, v * h]) : quadFromParams(p, w, h);
+}
+
+/** 投影是否为「无变换」（图案正好铺满画面）。 */
+function isIdentityProj(p) {
+  return !p.quad && p.roll === 0 && p.pitch === 0 && p.yaw === 0 &&
+    p.scale === 1 && p.ox === 0.5 && p.oy === 0.5;
+}
+
+// ---- src/slicer.js ----
+// 切片：为输出的每个像素决定取哪张照片。
+// 流程：像素 (x,y) --逆单应矩阵--> 图案空间 (u,v) --图案函数--> t ∈ [0,1) --> 切片编号 --> 照片编号
+// 想加新图案，只需在 PATTERNS 里加一个返回 t 的函数。
+
+function rng(seed) {
+  let s = seed >>> 0 || 1;
+  return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
+}
+
+/** 连续图案超出 0..1 时的处理 */
+const EDGE_T = {
+  clamp: (t) => (t < 0 ? 0 : t >= 1 ? 0.999999 : t),
+  repeat: (t) => t - Math.floor(t),
+  mirror: (t) => { const f = t - 2 * Math.floor(t / 2), r = f > 1 ? 2 - f : f; return r >= 1 ? 0.999999 : r; },
+};
+/** 方格超出范围时的处理 */
+const EDGE_I = {
+  clamp: (k, n) => (k < 0 ? 0 : k >= n ? n - 1 : k),
+  repeat: (k, n) => ((k % n) + n) % n,
+  mirror: (k, n) => { const p = 2 * n, m = ((k % p) + p) % p; return m >= n ? p - 1 - m : m; },
+};
+
+/** 连续图案：返回未截断的 t（图案空间里 0..1 的范围对应一整轮切片） */
+const PATTERNS = {
+  rect(c) {
+    const hl = Math.max(c.cx, 1e-3), hr = Math.max(1 - c.cx, 1e-3), ht = Math.max(c.cy, 1e-3), hb = Math.max(1 - c.cy, 1e-3);
+    return (u, v) => { const dx = u - c.cx, dy = v - c.cy; return Math.max(dx < 0 ? -dx / hl : dx / hr, dy < 0 ? -dy / ht : dy / hb); };
+  },
+  circle(c, ar) {
+    let md = 1e-6;
+    for (const [u, v] of [[0, 0], [1, 0], [0, 1], [1, 1]]) md = Math.max(md, Math.hypot((u - c.cx) * ar, v - c.cy));
+    return (u, v) => Math.hypot((u - c.cx) * ar, v - c.cy) / md;
+  },
+  linear(c, ar) {
+    const th = (c.ang * Math.PI) / 180, co = Math.cos(th), si = Math.sin(th);
+    const ps = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([u, v]) => u * ar * co + v * si);
+    const lo = Math.min(...ps), span = Math.max(...ps) - lo || 1;
+    return (u, v) => (u * ar * co + v * si - lo) / span;
+  },
+  angular(c, ar) {
+    const th = (c.ang * Math.PI) / 180, T = 2 * Math.PI;
+    return (u, v) => { const a = (Math.atan2(v - c.cy, (u - c.cx) * ar) - th) / T; return a - Math.floor(a); };
+  },
+};
+
+/**
+ * @param {number} w 输出宽
+ * @param {number} h 输出高
+ * @param {object} c 配置：
+ *   act      参与合成的照片编号数组（按时间顺序）
+ *   mode     'rect' | 'circle' | 'linear' | 'angular' | 'grid'
+ *   n        连续图案的切片数
+ *   feather  边缘羽化 0..1（占一个切片宽度的比例）
+ *   rev      反转时间方向
+ *   cx, cy   图案中心（图案空间 0..1）
+ *   ang      角度（条带/扇形）
+ *   rows, cols, order, seed   方格参数
+ *   edge     'clamp' | 'repeat' | 'mirror'  图案超出投影平面时的处理
+ *   Hi       像素 → 图案空间 的 3×3 矩阵（缺省 = 铺满画面）
+ *   M        保留区蒙版（Uint8，0..255），可为 null
+ *   base     保留区使用的照片编号
+ * @returns {{A:Uint8Array,B:Uint8Array,WB:Uint8Array,M:Uint8Array|null,base:number}}
+ *   每个像素 = A 照片 ×(1-WB/255) + B 照片 ×(WB/255)，再按 M 混入 base 照片
+ */
+function buildLabels(w, h, c) {
+  const act = c.act, m = act.length, n = w * h;
+  const A = new Uint8Array(n), B = new Uint8Array(n), WB = new Uint8Array(n);
+  const pick = (k, G) => { if (c.rev) k = G - 1 - k; return act[G > 1 ? Math.round((k * (m - 1)) / (G - 1)) : 0]; };
+  const H = c.Hi || [1 / w, 0, 0, 0, 1 / h, 0, 0, 0, 1];
+  const edgeT = EDGE_T[c.edge] || EDGE_T.clamp, edgeI = EDGE_I[c.edge] || EDGE_I.clamp;
+
+  if (c.mode === 'grid') {
+    const R = Math.max(1, c.rows | 0), C = Math.max(1, c.cols | 0);
+    let G = R * C;
+    const perm = [...Array(G).keys()];
+    if (c.order === 'random') {
+      const r = rng((c.seed || 1) * 7919);
+      for (let i = G - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [perm[i], perm[j]] = [perm[j], perm[i]]; }
+    }
+    if (c.order === 'diag') G = R + C - 1;
+    if (c.order === 'ring') G = Math.ceil(Math.min(R, C) / 2);
+    const cell = (r, k) => {
+      switch (c.order) {
+        case 'row': return r * C + k;
+        case 'snake': return r * C + (r % 2 ? C - 1 - k : k);
+        case 'col': return k * R + r;
+        case 'diag': return r + k;
+        case 'ring': return Math.min(r, k, R - 1 - r, C - 1 - k);
+        default: return perm[r * C + k];
+      }
+    };
+    const lut = new Uint8Array(G);
+    for (let k = 0; k < G; k++) lut[k] = pick(k, G);
+    const far = lut[G - 1];
+    for (let y = 0; y < h; y++) {
+      const py = y + 0.5, bu = H[1] * py + H[2], bv = H[4] * py + H[5], bw = H[7] * py + H[8];
+      for (let x = 0, p = y * w; x < w; x++, p++) {
+        const px = x + 0.5, W = H[6] * px + bw;
+        if (W <= 0) { A[p] = B[p] = far; continue; }
+        const u = (H[0] * px + bu) / W, v = (H[3] * px + bv) / W;
+        A[p] = B[p] = lut[cell(edgeI(Math.floor(v * R), R), edgeI(Math.floor(u * C), C))];
+      }
+    }
+  } else {
+    const N = Math.max(1, c.n | 0), f = c.feather || 0, hf = f / 2;
+    const tf = (PATTERNS[c.mode] || PATTERNS.rect)(c, w / h);
+    const lut = new Uint8Array(N);
+    for (let k = 0; k < N; k++) lut[k] = pick(k, N);
+    for (let y = 0; y < h; y++) {
+      const py = y + 0.5, bu = H[1] * py + H[2], bv = H[4] * py + H[5], bw = H[7] * py + H[8];
+      for (let x = 0, p = y * w; x < w; x++, p++) {
+        const px = x + 0.5, W = H[6] * px + bw;
+        if (W <= 0) { A[p] = B[p] = lut[N - 1]; continue; }
+        const s = edgeT(tf((H[0] * px + bu) / W, (H[3] * px + bv) / W)) * N;
+        const k = s | 0, fr = s - k;
+        if (hf > 0 && fr > 1 - hf && k < N - 1) { A[p] = lut[k]; B[p] = lut[k + 1]; WB[p] = Math.round(((fr - 1 + hf) / f) * 255); }
+        else if (hf > 0 && fr < hf && k > 0) { A[p] = lut[k - 1]; B[p] = lut[k]; WB[p] = Math.round(((fr + hf) / f) * 255); }
+        else A[p] = B[p] = lut[k];
+      }
+    }
+  }
+  return { A, B, WB, M: c.M || null, base: c.base };
+}
+
+/**
+ * 动画：把照片在时间轴上的位置整体平移 s 步。j 是照片在参与列表里的位置（0..m-1）。
+ * loop=true：首尾相接（最后一张之后直接回到第一张）；false：往返，走到头折回，没有跳变。
+ */
+function cyclePos(j, s, m, loop) {
+  if (m <= 1) return 0;
+  const P = loop ? m : 2 * m - 2, q = (((j + s) % P) + P) % P;
+  return q < m ? q : P - q;
+}
+/** 动画转一整轮需要的步数 */
+const cycleLength = (m, loop) => (m <= 1 ? 1 : loop ? m : 2 * m - 2);
+
+// ---- src/align.js ----
+// 自动对齐：梯度图金字塔 + 归一化互相关（NCC）平移搜索。
+// 用梯度而不是亮度，是因为白天和夜晚亮度差很多，但建筑边缘基本不变。
+
+/** RGBA → 灰度 Float32Array */
+function toGray(rgba, w, h) {
+  const d = new Float32Array(w * h);
+  for (let i = 0, j = 0; i < d.length; i++, j += 4) d[i] = 0.299 * rgba[j] + 0.587 * rgba[j + 1] + 0.114 * rgba[j + 2];
+  return { w, h, d };
+}
+
+function halve(g) {
+  const w = g.w >> 1, h = g.h >> 1, d = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = 2 * y * g.w + 2 * x;
+    d[y * w + x] = (g.d[i] + g.d[i + 1] + g.d[i + g.w] + g.d[i + g.w + 1]) / 4;
+  }
+  return { w, h, d };
+}
+
+function gradient(g) {
+  const { w, h, d } = g, o = new Float32Array(w * h);
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const i = y * w + x;
+    o[i] = Math.abs(d[i + 1] - d[i - 1]) + Math.abs(d[i + w] - d[i - w]);
+  }
+  return { w, h, d: o };
+}
+
+/** 灰度图 → 梯度金字塔（第 0 层最大，最高层宽度 < 100px） */
+function buildPyramid(gray) {
+  const L = [gray];
+  while (L[L.length - 1].w >= 100) L.push(halve(L[L.length - 1]));
+  return L.map(gradient);
+}
+
+/** A(x) 与 B(x+s) 的 NCC */
+function nccAt(A, B, sx, sy) {
+  const w = A.w, h = A.h, m = 2;
+  const xs = Math.max(m, m - sx), xe = Math.min(w - m, w - m - sx);
+  const ys = Math.max(m, m - sy), ye = Math.min(h - m, h - m - sy);
+  if (xe - xs < 8 || ye - ys < 8) return -2;
+  let sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0, n = 0;
+  const a = A.d, b = B.d;
+  for (let y = ys; y < ye; y++) {
+    let ia = y * w + xs, ib = (y + sy) * w + xs + sx;
+    for (let x = xs; x < xe; x++, ia++, ib++) {
+      const p = a[ia], q = b[ib];
+      sa += p; sb += q; saa += p * p; sbb += q * q; sab += p * q;
+    }
+    n += xe - xs;
+  }
+  const va = saa - (sa * sa) / n, vb = sbb - (sb * sb) / n;
+  if (va <= 1e-6 || vb <= 1e-6) return -2;
+  return (sab - (sa * sb) / n) / Math.sqrt(va * vb);
+}
+
+/**
+ * 求 B 相对 A 的平移 s，使 B(x+s) ≈ A(x)。
+ * 最高层搜索 ±12% 画幅，之后每层 ±2 像素细化。返回归一化位移（占宽/高的比例）。
+ */
+function pairShift(PA, PB, range = 0.12) {
+  const top = PA.length - 1;
+  let sx = 0, sy = 0;
+  for (let l = top; l >= 0; l--) {
+    const A = PA[l], B = PB[l];
+    const rr = l === top ? Math.ceil(Math.max(A.w, A.h) * range) + 1 : 2;
+    let best = -3, bx = sx, by = sy;
+    for (let dy = -rr; dy <= rr; dy++) for (let dx = -rr; dx <= rr; dx++) {
+      const v = nccAt(A, B, sx + dx, sy + dy);
+      if (v > best) { best = v; bx = sx + dx; by = sy + dy; }
+    }
+    sx = bx; sy = by;
+    if (l > 0) { sx *= 2; sy *= 2; }
+  }
+  return { x: sx / PA[0].w, y: sy / PA[0].h };
+}
+
+// ---- src/demo.js ----
+// 示例素材：程序画的日落街景，每帧带随机抖动，用来演示对齐和切片。
+
+const mixC = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
+function keyColor(ks, t) {
+  for (let i = 1; i < ks.length; i++) if (t <= ks[i][0]) {
+    const [a, ca] = ks[i - 1], [b, cb] = ks[i];
+    return mixC(ca, cb, (t - a) / (b - a));
+  }
+  return ks[ks.length - 1][1];
+}
+const css = (c) => `rgb(${c})`;
+
+const SKY_TOP = [[0, [66, 138, 222]], [0.5, [62, 70, 140]], [0.75, [26, 30, 82]], [1, [5, 9, 26]]];
+const SKY_BOT = [[0, [205, 230, 248]], [0.5, [250, 160, 108]], [0.75, [122, 70, 112]], [1, [24, 36, 82]]];
+const BLDG = [[0, [122, 130, 146]], [0.6, [60, 60, 82]], [1, [16, 18, 26]]];
+
+/**
+ * 生成 N 帧 W×H 的示例画面。
+ * 返回 { frames: [{name, canvas}], paintMask(ctx, scale) }，
+ * paintMask 会把建筑和地面画进蒙版（按第 1 帧的位置）。
+ */
+function makeDemoScene(W = 1200, H = 900, N = 12) {
+  const r = rng(11), bl = [];
+  let x = -30;
+  while (x < W + 30) {
+    const w = 70 + r() * 120, h = 260 + r() * 380, ws = [];
+    const cols = Math.floor((w - 16) / 22), rows = Math.floor((h - 60) / 34);
+    for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) ws.push([x + 10 + i * 22, H - h + 18 + j * 34, r()]);
+    bl.push({ x, w, h, tone: r() * 0.3, ws });
+    x += w + r() * 10;
+  }
+  const stars = [...Array(110)].map(() => [r() * W, r() * H * 0.6, r()]);
+  const frames = [];
+  let first = { ox: 0, oy: 0 };
+  for (let i = 0; i < N; i++) {
+    const t = i / (N - 1), canvas = document.createElement('canvas');
+    canvas.width = W; canvas.height = H;
+    const g = canvas.getContext('2d');
+    const ox = (r() - 0.5) * 28, oy = (r() - 0.5) * 20;
+    if (!i) first = { ox, oy };
+    g.translate(ox, oy);
+    const sky = g.createLinearGradient(0, 0, 0, H);
+    sky.addColorStop(0, css(keyColor(SKY_TOP, t)));
+    sky.addColorStop(1, css(keyColor(SKY_BOT, t)));
+    g.fillStyle = sky; g.fillRect(-40, -40, W + 80, H + 80);
+    if (t > 0.6) for (const [sx, sy, a] of stars) { g.fillStyle = `rgba(255,255,255,${((t - 0.6) * 2.2 * a).toFixed(2)})`; g.fillRect(sx, sy, 2, 2); }
+    const top = keyColor(SKY_TOP, t);
+    for (const b of bl) {
+      g.fillStyle = css(mixC(keyColor(BLDG, t), [0, 0, 0], b.tone));
+      g.fillRect(b.x, H - b.h, b.w, b.h + 40);
+      for (const [wx, wy, th] of b.ws) {
+        g.fillStyle = t > 0.42 + th * 0.55 ? `rgb(255,${(200 + th * 45) | 0},${(110 + th * 40) | 0})` : `rgba(${top},.45)`;
+        g.fillRect(wx, wy, 12, 18);
+      }
+    }
+    g.fillStyle = css(mixC([92, 94, 102], [20, 20, 26], t));
+    g.fillRect(-40, H - 50, W + 80, 90);
+    frames.push({ name: `示例 ${String(i + 1).padStart(2, '0')}`, canvas });
+  }
+  const paintMask = (ctx, scale) => {
+    ctx.save(); ctx.scale(scale, scale); ctx.translate(first.ox, first.oy);
+    ctx.fillStyle = 'rgb(255,79,134)';
+    for (const b of bl) ctx.fillRect(b.x, H - b.h, b.w, b.h + 40);
+    ctx.fillRect(-40, H - 50, W + 80, 90);
+    ctx.restore();
+  };
+  return { frames, paintMask };
+}
+
+// ---- src/gif.js ----
+// 最小的 GIF89a 编码器，无依赖。
+// 每帧单独量化成 ≤256 色（5 位/通道直方图 + 中位切分），可选 Floyd–Steinberg 抖动，
+// LZW 压缩，无限循环。够用来导出几百帧以内、长边 1000 像素以内的动图。
+
+const chOf = (k, c) => (k >> (10 - 5 * c)) & 31;
+
+/** 中位切分：RGBA 像素 → 调色板 { pal: Uint8Array(768), n: 颜色数 } */
+function medianCut(rgba, maxColors = 256) {
+  const hist = new Uint32Array(32768);
+  for (let i = 0; i < rgba.length; i += 4) hist[((rgba[i] >> 3) << 10) | ((rgba[i + 1] >> 3) << 5) | (rgba[i + 2] >> 3)]++;
+  let nk = 0;
+  for (let k = 0; k < 32768; k++) if (hist[k]) nk++;
+  const keys = new Int32Array(nk);
+  for (let k = 0, j = 0; k < 32768; k++) if (hist[k]) keys[j++] = k;
+
+  const makeBox = (lo, hi) => {
+    let cnt = 0, range = -1, c = 0;
+    for (let i = lo; i < hi; i++) cnt += hist[keys[i]];
+    for (let ch = 0; ch < 3; ch++) {
+      let mn = 31, mx = 0;
+      for (let i = lo; i < hi; i++) { const v = chOf(keys[i], ch); if (v < mn) mn = v; if (v > mx) mx = v; }
+      if (mx - mn > range) { range = mx - mn; c = ch; }
+    }
+    return { lo, hi, cnt, range, c };
+  };
+  const boxes = nk ? [makeBox(0, nk)] : [];
+  while (boxes.length < maxColors) {
+    let bi = -1, best = 0;
+    boxes.forEach((b, i) => { const s = b.range * b.cnt; if (b.hi - b.lo > 1 && b.range > 0 && s > best) { best = s; bi = i; } });
+    if (bi < 0) break;
+    const b = boxes[bi], c = b.c;
+    keys.subarray(b.lo, b.hi).sort((x, y) => chOf(x, c) - chOf(y, c));
+    let acc = 0, mid = b.lo + 1;
+    for (let i = b.lo; i < b.hi - 1; i++) { acc += hist[keys[i]]; if (acc * 2 >= b.cnt) { mid = i + 1; break; } mid = i + 2; }
+    mid = Math.min(Math.max(mid, b.lo + 1), b.hi - 1);
+    boxes.splice(bi, 1, makeBox(b.lo, mid), makeBox(mid, b.hi));
+  }
+  const pal = new Uint8Array(768);
+  boxes.forEach((b, i) => {
+    let r = 0, g = 0, bl = 0;
+    for (let j = b.lo; j < b.hi; j++) {
+      const k = keys[j], w = hist[k];
+      r += ((chOf(k, 0) << 3) | 4) * w; g += ((chOf(k, 1) << 3) | 4) * w; bl += ((chOf(k, 2) << 3) | 4) * w;
+    }
+    pal[i * 3] = Math.round(r / b.cnt); pal[i * 3 + 1] = Math.round(g / b.cnt); pal[i * 3 + 2] = Math.round(bl / b.cnt);
+  });
+  return { pal, n: Math.max(1, boxes.length) };
+}
+
+/** 把 RGBA 映射到调色板下标；dither=true 时做 Floyd–Steinberg 误差扩散 */
+function indexFrame(rgba, w, h, pal, nc, dither) {
+  const out = new Uint8Array(w * h), cache = new Int16Array(32768).fill(-1);
+  const near = (r, g, b) => {
+    const key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+    let c = cache[key];
+    if (c < 0) {
+      const R = (r & 0xf8) | 4, G = (g & 0xf8) | 4, B = (b & 0xf8) | 4;
+      let bd = Infinity;
+      for (let i = 0; i < nc; i++) {
+        const dr = pal[i * 3] - R, dg = pal[i * 3 + 1] - G, db = pal[i * 3 + 2] - B, d = 2 * dr * dr + 4 * dg * dg + 3 * db * db;
+        if (d < bd) { bd = d; c = i; }
+      }
+      cache[key] = c;
+    }
+    return c;
+  };
+  if (!dither) {
+    for (let p = 0, q = 0; p < out.length; p++, q += 4) out[p] = near(rgba[q], rgba[q + 1], rgba[q + 2]);
+    return out;
+  }
+  const cl = (v) => (v < 0 ? 0 : v > 255 ? 255 : Math.round(v));
+  let e0 = new Float32Array((w + 2) * 3), e1 = new Float32Array((w + 2) * 3);
+  for (let y = 0; y < h; y++) {
+    e1.fill(0);
+    for (let x = 0; x < w; x++) {
+      const p = y * w + x, q = p * 4, ei = (x + 1) * 3;
+      const r = cl(rgba[q] + e0[ei]), g = cl(rgba[q + 1] + e0[ei + 1]), b = cl(rgba[q + 2] + e0[ei + 2]);
+      const c = near(r, g, b);
+      out[p] = c;
+      const er = r - pal[c * 3], eg = g - pal[c * 3 + 1], eb = b - pal[c * 3 + 2];
+      e0[ei + 3] += er * 0.4375; e0[ei + 4] += eg * 0.4375; e0[ei + 5] += eb * 0.4375;
+      e1[ei - 3] += er * 0.1875; e1[ei - 2] += eg * 0.1875; e1[ei - 1] += eb * 0.1875;
+      e1[ei] += er * 0.3125; e1[ei + 1] += eg * 0.3125; e1[ei + 2] += eb * 0.3125;
+      e1[ei + 3] += er * 0.0625; e1[ei + 4] += eg * 0.0625; e1[ei + 5] += eb * 0.0625;
+    }
+    [e0, e1] = [e1, e0];
+  }
+  return out;
+}
+
+// LZW 字典：下标 = 前缀码 × 256 + 新像素，值 = 新码（0 表示没有）
+const TRIE = new Int16Array(4096 * 256);
+
+/** GIF 变长 LZW 压缩，返回码流字节（未分块） */
+function lzwEncode(px, minCode = 8) {
+  const CLEAR = 1 << minCode, EOI = CLEAR + 1;
+  let buf = new Uint8Array(Math.max(1024, px.length >> 1)), len = 0;
+  const byte = (b) => { if (len === buf.length) { const nb = new Uint8Array(len * 2); nb.set(buf); buf = nb; } buf[len++] = b; };
+  let acc = 0, nbits = 0, size = minCode + 1, next = EOI + 1;
+  const emit = (code) => { acc |= code << nbits; nbits += size; while (nbits >= 8) { byte(acc & 255); acc >>>= 8; nbits -= 8; } };
+  TRIE.fill(0);
+  emit(CLEAR);
+  let prefix = px[0];
+  for (let i = 1; i < px.length; i++) {
+    const k = px[i], key = prefix * 256 + k, c = TRIE[key];
+    if (c) { prefix = c; continue; }
+    emit(prefix);
+    if (next === 4096) { emit(CLEAR); TRIE.fill(0); size = minCode + 1; next = EOI + 1; }
+    else { if (next >= 1 << size) size++; TRIE[key] = next++; }
+    prefix = k;
+  }
+  emit(prefix);
+  emit(EOI);
+  if (nbits > 0) byte(acc & 255);
+  return buf.subarray(0, len);
+}
+
+/** 用法：const g = new GifWriter(w, h); g.addFrame(rgba, 延时(1/100 秒)); new Blob(g.end(), {type:'image/gif'}) */
+class GifWriter {
+  constructor(w, h, loop = 0) {
+    this.w = w; this.h = h;
+    const ascii = (s) => [...s].map((c) => c.charCodeAt(0));
+    this.parts = [new Uint8Array([
+      ...ascii('GIF89a'), w & 255, w >> 8, h & 255, h >> 8, 0, 0, 0,
+      0x21, 0xff, 11, ...ascii('NETSCAPE2.0'), 3, 1, loop & 255, loop >> 8, 0,
+    ])];
+  }
+  addFrame(rgba, delayCs = 10, dither = true) {
+    const { w, h } = this, { pal, n } = medianCut(rgba), idx = indexFrame(rgba, w, h, pal, n, dither);
+    const head = new Uint8Array([
+      0x21, 0xf9, 4, 0, delayCs & 255, (delayCs >> 8) & 255, 0, 0,
+      0x2c, 0, 0, 0, 0, w & 255, w >> 8, h & 255, h >> 8, 0x87, // 0x87：使用 256 色局部调色板
+    ]);
+    const data = lzwEncode(idx, 8), nb = Math.ceil(data.length / 255), body = new Uint8Array(data.length + nb + 2);
+    body[0] = 8;
+    let o = 1;
+    for (let i = 0; i < data.length; i += 255) {
+      const l = Math.min(255, data.length - i);
+      body[o++] = l; body.set(data.subarray(i, i + l), o); o += l;
+    }
+    body[o] = 0;
+    this.parts.push(head, pal, body);
+  }
+  end() { this.parts.push(new Uint8Array([0x3b])); return this.parts; }
+}
+
+// ---- src/main.js ----
+// 界面、状态、预览与导出。算法本身在 align.js / slicer.js / projection.js。
+
+
+
+
+
+const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
+const PREV_MAX = 960, ALIGN_MAX = 480, MAX_FRAMES = 255, STORE = 'time-slice-v2';
+const view = $('#view'), vctx = view.getContext('2d'), ov = $('#ov'), octx = ov.getContext('2d');
+const maskC = document.createElement('canvas'), mctx = maskC.getContext('2d', { willReadFrequently: true });
+const scratch = document.createElement('canvas'), sctx = scratch.getContext('2d', { willReadFrequently: true });
+
+let frames = [], refFrame = null, W0 = 0, H0 = 0, PW = 0, PH = 0;
+let crop = { x0: 0, y0: 0, x1: 1, y1: 1 }, aligned = [], OW = 0, OH = 0;
+let maskEmpty = true, isDemo = false, undo = [], alignTok = 0, busy = false;
+
+const st = {
+  mode: 'rect', n: 12, cx: 0.5, cy: 0.3, ang: 0, feather: 0, rev: false,
+  rows: 4, cols: 6, order: 'snake', seed: 1, edge: 'mirror',
+  align: true, tool: 'center', brush: 36, base: -1, showMask: false,
+  animFps: 6, animDir: 'out', animLoop: 'pingpong', animSmooth: true,
+  proj: { ...DEFAULT_PROJ },
+};
+try {
+  const saved = JSON.parse(localStorage.getItem(STORE) || '{}');
+  Object.assign(st, saved, { proj: { ...DEFAULT_PROJ, ...(saved.proj || {}) } });
+} catch (e) { /* 无痕模式等，忽略 */ }
+const persist = () => { try { localStorage.setItem(STORE, JSON.stringify(st)); } catch (e) { /* ignore */ } };
+const status = (t) => { $('#status').textContent = t; };
+const tick = () => new Promise((r) => setTimeout(r, 0));
+const clamp01 = (v) => Math.min(1, Math.max(0, v));
+
+/* ---------- 读取照片 ---------- */
+function sizePreview() {
+  const k = Math.min(1, PREV_MAX / Math.max(W0, H0));
+  PW = Math.round(W0 * k); PH = Math.round(H0 * k);
+  maskC.width = PW; maskC.height = PH; maskEmpty = true; undo = [];
+}
+function makeFrame(name, src, extra) {
+  const prev = document.createElement('canvas');
+  prev.width = PW; prev.height = PH;
+  prev.getContext('2d').drawImage(src, 0, 0, PW, PH);
+  const k = Math.min(1, ALIGN_MAX / Math.max(W0, H0)), w = Math.round(W0 * k), h = Math.round(H0 * k);
+  scratch.width = w; scratch.height = h; sctx.drawImage(prev, 0, 0, w, h);
+  return Object.assign({ name, on: true, prev, gray: toGray(sctx.getImageData(0, 0, w, h).data, w, h), pyr: null, s: { x: 0, y: 0 } }, extra);
+}
+async function addFiles(list) {
+  const files = [...list].filter((f) => /^image\//.test(f.type) || /\.(jpe?g|png|webp|tiff?|heic)$/i.test(f.name));
+  if (!files.length) return;
+  if (isDemo || !frames.length) { frames = []; W0 = H0 = 0; isDemo = false; $('#demoNote').hidden = true; }
+  let bad = 0;
+  for (let i = 0; i < files.length; i++) {
+    if (frames.length >= MAX_FRAMES) { status(`最多 ${MAX_FRAMES} 张，其余已忽略`); break; }
+    status(`读取中 ${i + 1}/${files.length}…`);
+    let bmp;
+    try { bmp = await createImageBitmap(files[i]); } catch (e) { bad++; continue; }
+    if (!W0) { W0 = bmp.width; H0 = bmp.height; sizePreview(); }
+    const f = makeFrame(files[i].name, bmp, { file: files[i], time: files[i].lastModified });
+    if (!refFrame || !frames.length) refFrame = f;
+    frames.push(f);
+    if (bmp.close) bmp.close();
+    await tick();
+  }
+  if (bad) status(`${bad} 张无法解码（多半是 HEIC，请先转成 JPEG）`);
+  frames.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  st.n = Math.min(64, Math.max(2, frames.length));
+  syncInputs();
+  await runAlign();
+}
+
+/* ---------- 对齐 ---------- */
+const pyramidOf = (f) => f.pyr || (f.pyr = buildPyramid(f.gray));
+async function runAlign() {
+  if (!frames.length) { relayout(); return; }
+  const tok = ++alignTok;
+  if (!frames.includes(refFrame)) refFrame = frames[0];
+  if (!st.align || frames.length < 2) frames.forEach((f) => { f.s = { x: 0, y: 0 }; });
+  else {
+    status('对齐中…');
+    let ax = 0, ay = 0;
+    frames[0].s = { x: 0, y: 0 };
+    for (let i = 1; i < frames.length; i++) {
+      const d = pairShift(pyramidOf(frames[i - 1]), pyramidOf(frames[i]));
+      ax += d.x; ay += d.y; frames[i].s = { x: ax, y: ay };
+      if (i % 2 === 0) { status(`对齐中 ${i}/${frames.length - 1}…`); await tick(); if (tok !== alignTok) return; }
+    }
+    const { x: rx, y: ry } = refFrame.s;
+    frames.forEach((f) => { f.s = { x: f.s.x - rx, y: f.s.y - ry }; });
+    status('');
+  }
+  relayout();
+}
+function computeCrop() {
+  let x0 = 0, y0 = 0, x1 = 1, y1 = 1;
+  for (const f of frames.filter((f) => f.on)) {
+    x0 = Math.max(x0, -f.s.x); x1 = Math.min(x1, 1 - f.s.x);
+    y0 = Math.max(y0, -f.s.y); y1 = Math.min(y1, 1 - f.s.y);
+  }
+  if (x1 - x0 < 0.3 || y1 - y0 < 0.3) { status('对齐位移过大，可能没对上——可以关掉自动对齐试试'); x0 = y0 = 0; x1 = y1 = 1; }
+  crop = { x0, y0, x1, y1 };
+}
+function rebuildAligned() {
+  const { x0, y0, x1, y1 } = crop;
+  OW = Math.max(1, Math.round((x1 - x0) * PW)); OH = Math.max(1, Math.round((y1 - y0) * PH));
+  view.width = ov.width = scratch.width = OW; view.height = ov.height = scratch.height = OH;
+  aligned = frames.map((f) => {
+    sctx.clearRect(0, 0, OW, OH);
+    sctx.drawImage(f.prev, -Math.round((x0 + f.s.x) * PW), -Math.round((y0 + f.s.y) * PH));
+    return sctx.getImageData(0, 0, OW, OH).data;
+  });
+}
+function relayout() {
+  const has = frames.length > 0;
+  $('#empty').hidden = has; $('#wrap').hidden = !has;
+  if (has) { computeCrop(); rebuildAligned(); } else aligned = [];
+  listFrames(); render();
+}
+
+/* ---------- 切片配置 ---------- */
+function active() { const a = []; frames.forEach((f, i) => { if (f.on) a.push(i); }); return a; }
+function baseIdx(act) { return st.base >= 0 && st.base < frames.length ? st.base : act[act.length - 1]; }
+const forwardH = (w, h) => homographyFromQuad(quadPx(st.proj, w, h));
+function labelConfig(w, h, M) {
+  const act = active();
+  return { ...st, act, Hi: invert3(forwardH(w, h)), M, base: baseIdx(act) };
+}
+function maskAt(w, h) {
+  if (maskEmpty) return null;
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const x = c.getContext('2d', { willReadFrequently: true }), { x0, y0, x1, y1 } = crop;
+  x.drawImage(maskC, x0 * PW, y0 * PH, (x1 - x0) * PW, (y1 - y0) * PH, 0, 0, w, h);
+  const d = x.getImageData(0, 0, w, h).data, M = new Uint8Array(w * h);
+  for (let i = 0; i < M.length; i++) M[i] = d[i * 4 + 3];
+  return M;
+}
+
+/* ---------- 预览 ---------- */
+let rq = 0;
+const schedule = () => { if (!rq) rq = requestAnimationFrame(() => { rq = 0; render(); }); };
+let LBL = null; // 当前预览的切片标签（参数变了才重算，播放时只重新合成）
+function render() {
+  persist();
+  if (!frames.length || !aligned.length || !active().length) { LBL = null; vctx.clearRect(0, 0, view.width, view.height); drawOverlay(); return; }
+  LBL = buildLabels(OW, OH, labelConfig(OW, OH, maskAt(OW, OH)));
+  paint();
+  drawOverlay();
+}
+
+/* ---------- 播放：所有切片的照片整体沿时间轴平移 ---------- */
+let playing = false, animPhase = 0, lastT = 0, animRaf = 0, lastShown = -1;
+const animLoop = () => st.animLoop === 'loop';
+const animPeriod = () => cycleLength(active().length, animLoop());
+const shownPhase = () => (st.animSmooth ? animPhase : Math.floor(animPhase));
+const gifSub = () => (st.animSmooth ? Math.max(1, Math.min(4, Math.floor(50 / st.animFps))) : 1);
+/**
+ * 第 phase 步时，每张照片（frames 下标）该换成哪张。
+ * lo / hi 是相邻两个整数步，fr（0..255）是两者之间的过渡权重。
+ * 「向外」= 内圈的照片挪到外圈；反转时间方向时切片编号是倒着的，所以方向也跟着翻。
+ */
+function remap(phase) {
+  const act = active(), m = act.length, n = frames.length, loop = animLoop();
+  const dir = (st.animDir === 'in' ? 1 : -1) * (st.rev ? -1 : 1), s = Math.floor(phase);
+  const lo = new Uint8Array(n), hi = new Uint8Array(n);
+  for (let i = 0; i < n; i++) lo[i] = hi[i] = i;
+  act.forEach((fi, j) => { lo[fi] = act[cyclePos(j, dir * s, m, loop)]; hi[fi] = act[cyclePos(j, dir * (s + 1), m, loop)]; });
+  return { lo, hi, fr: Math.round((phase - s) * 255) };
+}
+function composeTo(img, L, R) {
+  const o = img.data, bs = aligned[L.base], { lo, hi, fr } = R, fa = 255 - fr;
+  for (let p = 0, q = 0, n = OW * OH; p < n; p++, q += 4) {
+    const wb = L.WB[p];
+    let c = aligned[lo[L.A[p]]], r = c[q], g = c[q + 1], b = c[q + 2];
+    if (fr) { c = aligned[hi[L.A[p]]]; r = (r * fa + c[q] * fr) / 255; g = (g * fa + c[q + 1] * fr) / 255; b = (b * fa + c[q + 2] * fr) / 255; }
+    if (wb) {
+      const wa = 255 - wb;
+      let d = aligned[lo[L.B[p]]], r2 = d[q], g2 = d[q + 1], b2 = d[q + 2];
+      if (fr) { d = aligned[hi[L.B[p]]]; r2 = (r2 * fa + d[q] * fr) / 255; g2 = (g2 * fa + d[q + 1] * fr) / 255; b2 = (b2 * fa + d[q + 2] * fr) / 255; }
+      r = (r * wa + r2 * wb) / 255; g = (g * wa + g2 * wb) / 255; b = (b * wa + b2 * wb) / 255;
+    }
+    if (L.M && L.M[p]) { const k = L.M[p] / 255; r += (bs[q] - r) * k; g += (bs[q + 1] - g) * k; b += (bs[q + 2] - b) * k; }
+    o[q] = r; o[q + 1] = g; o[q + 2] = b; o[q + 3] = 255;
+  }
+  return img;
+}
+function paint() {
+  if (!LBL) return;
+  lastShown = shownPhase();
+  vctx.putImageData(composeTo(vctx.createImageData(OW, OH), LBL, remap(lastShown)), 0, 0);
+}
+function animStep(t) {
+  if (!playing) return;
+  const dt = lastT ? Math.min(0.25, (t - lastT) / 1000) : 0;
+  lastT = t;
+  animPhase = (animPhase + dt * st.animFps) % animPeriod();
+  if (shownPhase() !== lastShown) paint();
+  animRaf = requestAnimationFrame(animStep);
+}
+function setPlaying(on) {
+  playing = on && active().length > 1;
+  lastT = 0; cancelAnimationFrame(animRaf);
+  if (playing) animRaf = requestAnimationFrame(animStep);
+  else if (on) status('至少要两张参与的照片才能播放');
+  $('#play').textContent = playing ? '暂停' : '播放';
+  $('#play').setAttribute('aria-pressed', String(playing));
+}
+function animInfo() {
+  const m = active().length, P = animPeriod();
+  $('#animInfo').textContent = m > 1 ? `一轮 ${P} 步 · ${(P / st.animFps).toFixed(1)} 秒` : '';
+  $('#gifInfo').textContent = m > 1 ? `· ${P * gifSub()} 帧` : '';
+}
+$('#play').onclick = () => setPlaying(!playing);
+$('#animReset').onclick = () => { animPhase = 0; paint(); };
+
+/* ---------- 叠加层：投影框、方格线、中心、笔刷 ---------- */
+let hover = null;
+const cssScale = () => OW / (ov.getBoundingClientRect().width || OW);
+function line(H, u0, v0, u1, v1) {
+  const [x0, y0, w0] = applyH(H, u0, v0), [x1, y1, w1] = applyH(H, u1, v1);
+  if (w0 > 0 && w1 > 0) { octx.moveTo(x0, y0); octx.lineTo(x1, y1); }
+}
+function crossAt(x, y, k) {
+  octx.beginPath(); octx.arc(x, y, 9 * k, 0, 7);
+  for (const [a, b, c, d] of [[-20, 0, -5, 0], [5, 0, 20, 0], [0, -20, 0, -5], [0, 5, 0, 20]]) { octx.moveTo(x + a * k, y + b * k); octx.lineTo(x + c * k, y + d * k); }
+  octx.stroke();
+}
+function drawOverlay() {
+  octx.clearRect(0, 0, ov.width, ov.height);
+  if (!frames.length) return;
+  const { x0, y0, x1, y1 } = crop, k = cssScale();
+  if ((st.showMask || st.tool === 'brush' || st.tool === 'erase') && !maskEmpty) {
+    octx.globalAlpha = 0.42; octx.drawImage(maskC, x0 * PW, y0 * PH, (x1 - x0) * PW, (y1 - y0) * PH, 0, 0, OW, OH); octx.globalAlpha = 1;
+  }
+  const H = forwardH(OW, OH), q = quadPx(st.proj, OW, OH);
+  if (st.tool === 'proj' || !isIdentityProj(st.proj)) {
+    octx.save();
+    for (const [lw, col] of [[3, 'rgba(0,0,0,.45)'], [1.2, 'rgba(255,255,255,.85)']]) {
+      octx.lineWidth = lw * k; octx.strokeStyle = col; octx.beginPath();
+      if (st.mode === 'grid') {
+        const R = Math.min(64, st.rows), C = Math.min(64, st.cols);
+        for (let i = 0; i <= C; i++) line(H, i / C, 0, i / C, 1);
+        for (let j = 0; j <= R; j++) line(H, 0, j / R, 1, j / R);
+      } else { line(H, 0, 0, 1, 0); line(H, 1, 0, 1, 1); line(H, 1, 1, 0, 1); line(H, 0, 1, 0, 0); }
+      octx.stroke();
+    }
+    octx.restore();
+  }
+  if (st.tool === 'proj') {
+    q.forEach(([x, y]) => {
+      octx.beginPath(); octx.arc(x, y, 8 * k, 0, 7);
+      octx.fillStyle = '#ff4f86'; octx.fill(); octx.lineWidth = 2 * k; octx.strokeStyle = '#fff'; octx.stroke();
+    });
+  }
+  if (['rect', 'circle', 'angular'].includes(st.mode)) {
+    const [x, y, w] = applyH(H, st.cx, st.cy);
+    if (w > 0) {
+      octx.lineWidth = 3.5 * k; octx.strokeStyle = 'rgba(0,0,0,.55)'; crossAt(x, y, k);
+      octx.lineWidth = 1.5 * k; octx.strokeStyle = '#fff'; crossAt(x, y, k);
+    }
+  }
+  if (hover && (st.tool === 'brush' || st.tool === 'erase')) {
+    octx.lineWidth = 1.5 * k; octx.strokeStyle = '#fff'; octx.beginPath(); octx.arc(hover.x, hover.y, st.brush, 0, 7); octx.stroke();
+  }
+}
+
+/* ---------- 预览上的交互 ---------- */
+const pointerPos = (e) => { const r = ov.getBoundingClientRect(); return { x: ((e.clientX - r.left) * OW) / r.width, y: ((e.clientY - r.top) * OH) / r.height }; };
+const toMask = (p) => ({ x: crop.x0 * PW + (p.x * (crop.x1 - crop.x0) * PW) / OW, y: crop.y0 * PH + (p.y * (crop.y1 - crop.y0) * PH) / OH });
+function setCenter(p) {
+  const Hi = invert3(forwardH(OW, OH));
+  if (!Hi) return;
+  const [u, v, w] = applyH(Hi, p.x, p.y);
+  if (w <= 0) return;
+  st.cx = +clamp01(u).toFixed(3); st.cy = +clamp01(v).toFixed(3);
+  syncInputs(); schedule();
+}
+function dab(p) {
+  const m = toMask(p), r = (st.brush * (crop.x1 - crop.x0) * PW) / OW;
+  mctx.globalCompositeOperation = st.tool === 'erase' ? 'destination-out' : 'source-over';
+  const g = mctx.createRadialGradient(m.x, m.y, 0, m.x, m.y, r);
+  g.addColorStop(0, 'rgba(255,79,134,1)'); g.addColorStop(0.65, 'rgba(255,79,134,.95)'); g.addColorStop(1, 'rgba(255,79,134,0)');
+  mctx.fillStyle = g; mctx.beginPath(); mctx.arc(m.x, m.y, r, 0, 7); mctx.fill();
+  mctx.globalCompositeOperation = 'source-over';
+  if (st.tool !== 'erase') maskEmpty = false;
+}
+function strokeTo(a, b) {
+  const d = Math.hypot(b.x - a.x, b.y - a.y), n = Math.max(1, Math.ceil(d / Math.max(1, st.brush / 4)));
+  for (let i = 1; i <= n; i++) dab({ x: a.x + ((b.x - a.x) * i) / n, y: a.y + ((b.y - a.y) * i) / n });
+}
+function pushUndo() { undo.push({ d: mctx.getImageData(0, 0, PW, PH), e: maskEmpty }); if (undo.length > 15) undo.shift(); }
+function insideQuad(q, p) {
+  let inside = false;
+  for (let i = 0, j = q.length - 1; i < q.length; j = i++) {
+    const [xi, yi] = q[i], [xj, yj] = q[j];
+    if ((yi > p.y) !== (yj > p.y) && p.x < ((xj - xi) * (p.y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+let drag = null, last = null;
+ov.addEventListener('pointerdown', (e) => {
+  if (!frames.length) return;
+  const p = pointerPos(e); hover = p;
+  if (st.tool === 'proj') {
+    const q = quadPx(st.proj, OW, OH), k = cssScale();
+    let hit = -1, best = 18 * k;
+    q.forEach(([x, y], i) => { const d = Math.hypot(x - p.x, y - p.y); if (d < best) { best = d; hit = i; } });
+    if (hit < 0 && !insideQuad(q, p)) return;
+    if (!st.proj.quad) st.proj.quad = q.map(([x, y]) => [x / OW, y / OH]);
+    drag = { kind: 'proj', hit, start: p, orig: st.proj.quad.map((a) => a.slice()) };
+  } else if (st.tool === 'center') { drag = { kind: 'center' }; setCenter(p); }
+  else { drag = { kind: 'brush' }; pushUndo(); last = p; dab(p); drawOverlay(); }
+  ov.setPointerCapture(e.pointerId);
+});
+ov.addEventListener('pointermove', (e) => {
+  const p = pointerPos(e); hover = p;
+  if (!drag) { drawOverlay(); return; }
+  if (drag.kind === 'center') setCenter(p);
+  else if (drag.kind === 'proj') {
+    const dx = (p.x - drag.start.x) / OW, dy = (p.y - drag.start.y) / OH;
+    st.proj.quad = drag.orig.map(([u, v], i) => (drag.hit < 0 || drag.hit === i ? [u + dx, v + dy] : [u, v]));
+    syncProjLabel(); schedule();
+  } else { strokeTo(last, p); last = p; drawOverlay(); }
+});
+const endDrag = () => { if (drag && drag.kind === 'brush') schedule(); drag = null; };
+ov.addEventListener('pointerup', endDrag);
+ov.addEventListener('pointercancel', endDrag);
+ov.addEventListener('pointerleave', () => { hover = null; if (!drag) drawOverlay(); });
+$('#undo').onclick = () => { const u = undo.pop(); if (!u) return; mctx.putImageData(u.d, 0, 0); maskEmpty = u.e; schedule(); };
+$('#clearMask').onclick = () => { if (!maskEmpty) pushUndo(); mctx.clearRect(0, 0, PW, PH); maskEmpty = true; schedule(); };
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !/INPUT|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); $('#undo').click(); }
+});
+
+/* ---------- 照片列表 ---------- */
+function listFrames() {
+  const L = $('#frames');
+  L.textContent = '';
+  frames.forEach((f, i) => {
+    const row = document.createElement('div'); row.className = 'fr';
+    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = f.on; cb.setAttribute('aria-label', '参与合成');
+    cb.onchange = () => { f.on = cb.checked; relayout(); };
+    const th = document.createElement('canvas'); th.width = 64; th.height = Math.max(1, Math.round((64 * PH) / PW));
+    th.getContext('2d').drawImage(f.prev, 0, 0, th.width, th.height);
+    const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = `${i + 1}. ${f.name}`; nm.title = f.name;
+    const sh = document.createElement('span'); sh.className = 'sh'; sh.textContent = st.align ? `${Math.round(f.s.x * W0)}, ${Math.round(f.s.y * H0)}` : '';
+    const up = document.createElement('button'); up.textContent = '↑'; up.setAttribute('aria-label', '上移'); up.disabled = i === 0;
+    const dn = document.createElement('button'); dn.textContent = '↓'; dn.setAttribute('aria-label', '下移'); dn.disabled = i === frames.length - 1;
+    up.onclick = () => { [frames[i - 1], frames[i]] = [frames[i], frames[i - 1]]; runAlign(); };
+    dn.onclick = () => { [frames[i + 1], frames[i]] = [frames[i], frames[i + 1]]; runAlign(); };
+    row.append(cb, th, nm, sh, up, dn);
+    L.append(row);
+  });
+  $('#count').textContent = frames.length ? `${active().length}/${frames.length} 张参与` : '还没有照片';
+  const sel = $('#base');
+  sel.textContent = '';
+  const o0 = document.createElement('option'); o0.value = '-1'; o0.textContent = '最后一张参与的照片'; sel.append(o0);
+  frames.forEach((f, i) => { const o = document.createElement('option'); o.value = String(i); o.textContent = `${i + 1}. ${f.name}`; sel.append(o); });
+  sel.value = String(st.base >= 0 && st.base < frames.length ? st.base : -1);
+  animInfo();
+}
+
+/* ---------- 参数绑定 ---------- */
+const KEYS = ['n', 'cx', 'cy', 'ang', 'feather', 'rev', 'rows', 'cols', 'order', 'edge', 'align', 'brush', 'showMask', 'base', 'animFps', 'animDir', 'animLoop', 'animSmooth'];
+const PKEYS = ['roll', 'pitch', 'yaw', 'persp', 'scale', 'ox', 'oy'];
+const fmt = (k, v) => (['cx', 'cy', 'feather', 'ox', 'oy'].includes(k) ? Math.round(v * 100) + '%'
+  : ['ang', 'roll', 'pitch', 'yaw'].includes(k) ? v + '°' : k === 'brush' ? v + 'px' : k === 'animFps' ? v + '/秒' : k === 'scale' ? (+v).toFixed(2) + '×' : String(v));
+function syncProjLabel() { $('#projState').innerHTML = st.proj.quad ? '<span class="tag">自定义四角</span>' : ''; }
+function syncInputs() {
+  for (const k of KEYS) {
+    const el = $('#' + k); if (!el) continue;
+    if (el.type === 'checkbox') el.checked = !!st[k]; else if (k !== 'base') el.value = st[k];
+    const o = $('#o-' + k); if (o) o.textContent = fmt(k, st[k]);
+  }
+  for (const k of PKEYS) { $('#p-' + k).value = st.proj[k]; $('#o-p-' + k).textContent = fmt(k, st.proj[k]); }
+  $('#panel').dataset.mode = st.mode;
+  $$('[data-mode-btn]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.modeBtn === st.mode)));
+  $$('[data-tool]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tool === st.tool)));
+  ov.style.cursor = st.tool === 'center' ? 'crosshair' : st.tool === 'proj' ? 'move' : 'none';
+  syncProjLabel();
+  animInfo();
+}
+for (const k of KEYS) {
+  const el = $('#' + k); if (!el) continue;
+  el.addEventListener(el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input', () => {
+    st[k] = el.type === 'checkbox' ? el.checked : ['order', 'edge', 'animDir', 'animLoop'].includes(k) ? el.value : +el.value;
+    syncInputs();
+    if (k === 'align') runAlign(); else if (k === 'brush' || k === 'showMask') drawOverlay(); else schedule();
+  });
+}
+for (const k of PKEYS) {
+  $('#p-' + k).addEventListener('input', (e) => { st.proj[k] = +e.target.value; st.proj.quad = null; syncInputs(); schedule(); });
+}
+const PROJ_PRESETS = {
+  reset: {},
+  tilt45: { roll: 45, scale: 1.6 },
+  ceiling: { pitch: -65, persp: 1, scale: 1.6, oy: 0.15 },
+  floor: { pitch: 65, persp: 1, scale: 1.6, oy: 0.85 },
+  wall: { yaw: 58, persp: 0.8, scale: 2, ox: 0.45 },
+};
+$$('[data-proj]').forEach((b) => { b.onclick = () => { st.proj = { ...DEFAULT_PROJ, ...PROJ_PRESETS[b.dataset.proj] }; syncInputs(); schedule(); }; });
+$$('[data-mode-btn]').forEach((b) => { b.onclick = () => { st.mode = b.dataset.modeBtn; syncInputs(); schedule(); }; });
+$$('[data-tool]').forEach((b) => { b.onclick = () => { st.tool = b.dataset.tool; syncInputs(); drawOverlay(); }; });
+$('#shuffle').onclick = () => { st.seed++; st.order = 'random'; syncInputs(); schedule(); };
+const PRESETS = {
+  same: { mode: 'rect', cx: 0.5, cy: 0.3, feather: 0 },
+  strips: { mode: 'linear', ang: 0, feather: 0 },
+  soft: { mode: 'linear', ang: 90, feather: 1 },
+  grid: { mode: 'grid', rows: 4, cols: 6, order: 'snake' },
+  clock: { mode: 'angular', cx: 0.5, cy: 0.5, ang: 270, feather: 0 },
+};
+$$('[data-preset]').forEach((b) => {
+  b.onclick = () => {
+    Object.assign(st, PRESETS[b.dataset.preset]);
+    if (st.mode !== 'grid') st.n = Math.min(64, Math.max(2, active().length || 12));
+    syncInputs(); schedule();
+  };
+});
+$$('[data-sort]').forEach((b) => {
+  b.onclick = () => {
+    const k = b.dataset.sort;
+    if (k === 'name') frames.sort((a, c) => a.name.localeCompare(c.name, undefined, { numeric: true }));
+    else if (k === 'time') frames.sort((a, c) => (a.time || 0) - (c.time || 0));
+    else frames.reverse();
+    runAlign();
+  };
+});
+$('#file').onchange = (e) => { addFiles(e.target.files); e.target.value = ''; };
+$('#demo').onclick = () => loadDemo();
+$('#clear').onclick = () => { setPlaying(false); animPhase = 0; frames = []; refFrame = null; isDemo = false; maskEmpty = true; $('#demoNote').hidden = true; status(''); relayout(); };
+let dragDepth = 0;
+document.addEventListener('dragenter', (e) => { e.preventDefault(); dragDepth++; document.body.classList.add('drag'); });
+document.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('drag'); } });
+document.addEventListener('dragover', (e) => e.preventDefault());
+document.addEventListener('drop', (e) => {
+  e.preventDefault(); dragDepth = 0; document.body.classList.remove('drag');
+  const fs = e.dataTransfer ? [...e.dataTransfer.files] : [], v = fs.find(isVideo);
+  if (v) openVideo(v); else if (fs.length) addFiles(fs);
+});
+
+/* ---------- 从视频截取帧 ---------- */
+// 每一帧画到 canvas 再编码成 JPEG File，之后和普通照片走同一条路（addFiles → 对齐 → 切片 → 导出）。
+const vdlg = $('#vdlg'), vid = $('#vid');
+let vFile = null, vURL = '', vBusy = false, vAbort = false;
+const isVideo = (f) => /^video\//.test(f.type) || /\.(mp4|m4v|mov|webm|mkv|ogv)$/i.test(f.name);
+const fmtT = (t) => { const m = Math.floor(t / 60), s = t - m * 60; return `${m}:${s.toFixed(2).padStart(5, '0')}`; };
+const vNum = (id, lo, hi) => Math.min(hi, Math.max(lo, +$('#' + id).value || 0));
+const vRange = () => { const d = vid.duration || 0; return { d, s: vNum('vStart', 0, d), e: vNum('vEnd', 0, d), n: Math.round(vNum('vCount', 2, MAX_FRAMES)) }; };
+function vUpdate() {
+  const { s, e, n } = vRange();
+  $('#vStep').textContent = e > s ? `每 ${((e - s) / (n - 1)).toFixed(2)} 秒一张` : '终点要晚于起点';
+  $('#vGo').disabled = vBusy || !(e > s);
+  ['vStart', 'vEnd', 'vCount', 'vSetStart', 'vSetEnd', 'vReplace'].forEach((id) => { $('#' + id).disabled = vBusy; });
+  $('#vCancel').textContent = vBusy ? '停止' : '取消';
+}
+function openVideo(file) {
+  if (vBusy) return;
+  if (vURL) URL.revokeObjectURL(vURL);
+  vFile = file; vURL = URL.createObjectURL(file); vid.src = vURL;
+  $('#vInfo').textContent = file.name; $('#vMsg').textContent = '读取视频中…'; $('#vStep').textContent = ''; $('#vGo').disabled = true;
+  if (!vdlg.open) { try { vdlg.showModal(); } catch (e) { vdlg.setAttribute('open', ''); } }
+}
+function closeVideo() {
+  vid.pause(); vid.removeAttribute('src'); vid.load();
+  if (vURL) URL.revokeObjectURL(vURL);
+  vURL = ''; vFile = null;
+  if (vdlg.open) vdlg.close();
+}
+vid.addEventListener('loadedmetadata', () => {
+  const d = vid.duration;
+  if (!Number.isFinite(d) || d <= 0) { $('#vMsg').textContent = '读不到视频时长，换成 MP4 或 WebM 试试'; return; }
+  $('#vStart').value = 0; $('#vEnd').value = +d.toFixed(2); $('#vStart').max = $('#vEnd').max = d.toFixed(2);
+  $('#vCount').value = 24;
+  $('#vInfo').textContent = `${vFile.name} · ${vid.videoWidth}×${vid.videoHeight} · ${fmtT(d)}`;
+  $('#vMsg').textContent = ''; vUpdate();
+});
+vid.addEventListener('error', () => {
+  if (!vFile) return;
+  $('#vMsg').textContent = '浏览器解不了这个视频（常见于 HEVC/H.265 编码的 MOV），请先转成 H.264 的 MP4';
+  $('#vGo').disabled = true;
+});
+['vStart', 'vEnd', 'vCount'].forEach((id) => $('#' + id).addEventListener('input', vUpdate));
+$('#vSetStart').onclick = () => { $('#vStart').value = vid.currentTime.toFixed(2); vUpdate(); };
+$('#vSetEnd').onclick = () => { $('#vEnd').value = vid.currentTime.toFixed(2); vUpdate(); };
+$('#vCancel').onclick = () => { if (vBusy) vAbort = true; else closeVideo(); };
+vdlg.addEventListener('cancel', (e) => { e.preventDefault(); if (vBusy) vAbort = true; else closeVideo(); });
+$('#vfile').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) openVideo(f); };
+
+function seekTo(t) {
+  return new Promise((res, rej) => {
+    const done = () => { clearTimeout(to); vid.removeEventListener('seeked', done); res(); };
+    const to = setTimeout(() => { vid.removeEventListener('seeked', done); rej(new Error('跳转超时')); }, 10000);
+    vid.addEventListener('seeked', done);
+    vid.currentTime = t;
+  });
+}
+$('#vGo').onclick = async () => {
+  if (vBusy || !vFile) return;
+  const { d, s, e, n } = vRange();
+  if (!(e > s)) return;
+  vBusy = true; vAbort = false; vid.pause(); vid.controls = false; vUpdate();
+  const W = vid.videoWidth, H = vid.videoHeight, cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  const g = cv.getContext('2d'), stem = vFile.name.replace(/\.[^.]+$/, ''), t0 = vFile.lastModified || Date.now(), out = [];
+  let err = null;
+  try {
+    for (let i = 0; i < n && !vAbort; i++) {
+      // 最后一张别跳到正好结尾：有的浏览器在 duration 处拿不到画面
+      const t = Math.max(0, Math.min(s + ((e - s) * i) / (n - 1), d - 0.04));
+      $('#vMsg').textContent = `截取中 ${i + 1}/${n}（${fmtT(t)}）…`;
+      await seekTo(t);
+      g.drawImage(vid, 0, 0, W, H);
+      const blob = await new Promise((r) => cv.toBlob(r, 'image/jpeg', 0.95));
+      if (!blob) throw new Error('JPEG 编码失败');
+      out.push(new File([blob], `${stem}_${String(i + 1).padStart(3, '0')}_${t.toFixed(2)}s.jpg`, { type: 'image/jpeg', lastModified: t0 + Math.round(t * 1000) }));
+    }
+  } catch (x) { err = x; }
+  vBusy = false; vid.controls = true; vUpdate();
+  if (err) { $('#vMsg').textContent = '截取失败：' + (err.message || err); return; }
+  if (vAbort) { $('#vMsg').textContent = `已停止（截了 ${out.length} 张，未添加）`; return; }
+  const replace = $('#vReplace').checked;
+  closeVideo();
+  if (replace) { frames = []; refFrame = null; }
+  await addFiles(out);
+  status(`已从视频截取 ${out.length} 帧`);
+};
+
+/* ---------- 导出：逐张解码原图，整数权重累加 ---------- */
+$('#export').onclick = async () => {
+  if (busy || !frames.length || !active().length) return;
+  busy = true; const btn = $('#export'); btn.disabled = true;
+  try {
+    const lim = +$('#exSize').value, sc = lim ? Math.min(1, lim / Math.max(W0, H0)) : 1;
+    const EW = Math.round(W0 * sc), EH = Math.round(H0 * sc), { x0, y0, x1, y1 } = crop;
+    const ow = Math.round((x1 - x0) * EW), oh = Math.round((y1 - y0) * EH), n = ow * oh;
+    status(`计算切片 ${ow}×${oh}…`); await tick();
+    const L = buildLabels(ow, oh, labelConfig(ow, oh, maskAt(ow, oh)));
+    const ph = Math.round(shownPhase()); // 导出当前播放到的那一步
+    if (ph) { const R = remap(ph); for (let p = 0; p < n; p++) { L.A[p] = R.lo[L.A[p]]; L.B[p] = R.lo[L.B[p]]; } }
+    const WA = new Uint8Array(n), WB = new Uint8Array(n);
+    for (let p = 0; p < n; p++) {
+      const m = L.M ? L.M[p] : 0, wb = L.WB[p];
+      WA[p] = Math.round(((255 - wb) * (255 - m)) / 255); WB[p] = Math.round((wb * (255 - m)) / 255);
+    }
+    const used = new Set();
+    for (let p = 0; p < n; p++) { used.add(L.A[p]); used.add(L.B[p]); }
+    if (L.M) used.add(L.base);
+    const acc = new Uint16Array(n * 3), cv = document.createElement('canvas');
+    cv.width = ow; cv.height = oh;
+    const cx = cv.getContext('2d', { willReadFrequently: true });
+    let done = 0;
+    for (const fi of used) {
+      status(`合成中 ${++done}/${used.size}…`); await tick();
+      const f = frames[fi], src = f.demo || (await createImageBitmap(f.file));
+      cx.clearRect(0, 0, ow, oh);
+      cx.drawImage(src, -(x0 + f.s.x) * EW, -(y0 + f.s.y) * EH, EW, EH);
+      if (!f.demo && src.close) src.close();
+      const d = cx.getImageData(0, 0, ow, oh).data, isBase = L.M && fi === L.base;
+      for (let p = 0, q = 0, a = 0; p < n; p++, q += 4, a += 3) {
+        let wt = 0;
+        if (L.A[p] === fi) wt += WA[p];
+        if (L.B[p] === fi) wt += WB[p];
+        if (isBase && L.M[p]) wt += Math.max(0, 255 - WA[p] - WB[p]);
+        if (wt) { acc[a] += d[q] * wt; acc[a + 1] += d[q + 1] * wt; acc[a + 2] += d[q + 2] * wt; }
+      }
+    }
+    const out = cx.createImageData(ow, oh), o = out.data;
+    for (let p = 0, q = 0, a = 0; p < n; p++, q += 4, a += 3) {
+      o[q] = acc[a] / 255 + 0.5; o[q + 1] = acc[a + 1] / 255 + 0.5; o[q + 2] = acc[a + 2] / 255 + 0.5; o[q + 3] = 255;
+    }
+    cx.putImageData(out, 0, 0);
+    const ext = $('#fmt').value;
+    const blob = await new Promise((r) => cv.toBlob(r, ext === 'png' ? 'image/png' : 'image/jpeg', 0.93));
+    await deliver(blob, `timeslice-${st.mode}-${ow}x${oh}.${ext}`);
+  } catch (err) {
+    status('导出失败：' + ((err && err.message) || err) + '（图太大时试试长边 4096）');
+  }
+  busy = false; btn.disabled = false;
+};
+/* ---------- 导出 GIF：按播放的每一步合成，逐帧量化编码 ---------- */
+$('#gifExport').onclick = async () => {
+  if (busy || !LBL) return;
+  if (active().length < 2) { status('至少要两张参与的照片才能做动图'); return; }
+  busy = true;
+  const btn = $('#gifExport'), was = playing;
+  btn.disabled = true; setPlaying(false);
+  try {
+    const P = animPeriod(), sub = gifSub(), total = P * sub, delay = Math.max(2, Math.round(100 / (st.animFps * sub)));
+    const lim = +$('#gifSize').value, k = lim ? Math.min(1, lim / Math.max(OW, OH)) : 1;
+    const gw = Math.max(1, Math.round(OW * k)), gh = Math.max(1, Math.round(OH * k));
+    const full = document.createElement('canvas'); full.width = OW; full.height = OH;
+    const small = document.createElement('canvas'); small.width = gw; small.height = gh;
+    const fctx = full.getContext('2d'), gctx = small.getContext('2d', { willReadFrequently: true });
+    gctx.imageSmoothingQuality = 'high';
+    const gif = new GifWriter(gw, gh), img = fctx.createImageData(OW, OH), dither = $('#gifDither').checked;
+    for (let i = 0; i < total; i++) {
+      status(`生成动图 ${i + 1}/${total}…`); await tick();
+      fctx.putImageData(composeTo(img, LBL, remap(i / sub)), 0, 0);
+      gctx.drawImage(full, 0, 0, gw, gh);
+      gif.addFrame(gctx.getImageData(0, 0, gw, gh).data, delay, dither);
+    }
+    const blob = new Blob(gif.end(), { type: 'image/gif' });
+    await deliver(blob, `timeslice-${st.mode}-${gw}x${gh}.gif`);
+    status(`已导出 GIF · ${gw}×${gh} · ${total} 帧 · ${(blob.size / 1048576).toFixed(1)} MB`);
+  } catch (err) {
+    status('动图导出失败：' + ((err && err.message) || err));
+  }
+  busy = false; btn.disabled = false;
+  if (was) setPlaying(true);
+};
+// 在 claude.ai 的 artifact 里用平台的下载能力；在 GitHub Pages / 本地直接用 <a download>
+const claudeDownloads = window.claude && window.claude.use ? Promise.resolve(window.claude.use('downloads')).catch(() => null) : Promise.resolve(null);
+async function deliver(blob, name) {
+  const dl = await claudeDownloads;
+  if (dl) {
+    try { await dl.save({ filename: name, data: blob }); status('已导出 ' + name); return; }
+    catch (e) { if (e && e.code === 'declined') { status('已取消保存'); return; } }
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
+  status('已导出 ' + name);
+  if (dl !== null || window.top !== window) { $('#dlgImg').src = url; try { $('#dlg').showModal(); } catch (e) { /* ignore */ } }
+}
+
+/* ---------- 示例 ---------- */
+function loadDemo() {
+  W0 = 1200; H0 = 900; sizePreview(); isDemo = true; $('#demoNote').hidden = false;
+  const scene = makeDemoScene(W0, H0, 12);
+  frames = scene.frames.map((f, i) => makeFrame(f.name, f.canvas, { demo: f.canvas, time: i }));
+  refFrame = frames[0];
+  scene.paintMask(mctx, PW / W0); maskEmpty = false;
+  Object.assign(st, { mode: 'rect', n: 12, cx: 0.5, cy: 0.3, feather: 0, rev: false, base: -1, showMask: false, tool: 'center', proj: { ...DEFAULT_PROJ } });
+  syncInputs(); runAlign();
+}
+syncInputs();
+loadDemo();
+
+</script>
+</body>
+</html>
