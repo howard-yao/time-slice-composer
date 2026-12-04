@@ -1,4 +1,4 @@
-// 示例素材：程序画的日落街景，每帧带随机抖动，用来演示对齐和切片。
+// Demo material: a procedurally drawn sunset street, each frame randomly jittered, to show off alignment and slicing.
 import { rng } from './slicer.js';
 
 const mixC = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
@@ -16,9 +16,9 @@ const SKY_BOT = [[0, [205, 230, 248]], [0.5, [250, 160, 108]], [0.75, [122, 70, 
 const BLDG = [[0, [122, 130, 146]], [0.6, [60, 60, 82]], [1, [16, 18, 26]]];
 
 /**
- * 生成 N 帧 W×H 的示例画面。
- * 返回 { frames: [{name, canvas}], paintMask(ctx, scale) }，
- * paintMask 会把建筑和地面画进蒙版（按第 1 帧的位置）。
+ * Generates N demo frames of W×H.
+ * Returns { frames: [{name, canvas}], paintMask(ctx, scale) };
+ * paintMask paints the buildings and ground into the mask (at frame 1's position).
  */
 export function makeDemoScene(W = 1200, H = 900, N = 12) {
   const r = rng(11), bl = [];
@@ -56,7 +56,7 @@ export function makeDemoScene(W = 1200, H = 900, N = 12) {
     }
     g.fillStyle = css(mixC([92, 94, 102], [20, 20, 26], t));
     g.fillRect(-40, H - 50, W + 80, 90);
-    frames.push({ name: `示例 ${String(i + 1).padStart(2, '0')}`, canvas });
+    frames.push({ name: `Demo ${String(i + 1).padStart(2, '0')}`, canvas });
   }
   const paintMask = (ctx, scale) => {
     ctx.save(); ctx.scale(scale, scale); ctx.translate(first.ox, first.oy);

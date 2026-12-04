@@ -1,24 +1,24 @@
-// 2D 投影：把「图案空间」的单位正方形 (0..1, 0..1) 映射到画面上的任意四边形。
-// 切片图案都在图案空间里定义，再通过单应矩阵（homography）投到画面上，
-// 所以方格、条带、同心矩形都能被旋转、透视、拉伸。
+// 2D projection: maps the unit square of "pattern space" (0..1, 0..1) onto any quadrilateral in the image.
+// Slice patterns are defined in pattern space and projected onto the image with a homography,
+// so grids, stripes and rectangles can all be rotated, put in perspective and stretched.
 
 export const DEG = Math.PI / 180;
 
 export const DEFAULT_PROJ = {
-  roll: 0,    // 画面内旋转（度）
-  pitch: 0,   // 俯仰：正值 = 上边往远处倒
-  yaw: 0,     // 偏航：正值 = 右边往远处倒
-  persp: 0.5, // 透视强度 0 = 正交（无近大远小）
-  scale: 1,   // 图案平面大小（1 = 刚好铺满画面）
-  ox: 0.5,    // 图案中心在画面上的位置（0..1）
+  roll: 0,    // in-plane rotation (degrees)
+  pitch: 0,   // pitch: positive = top edge tilts away
+  yaw: 0,     // yaw: positive = right edge tilts away
+  persp: 0.5, // perspective strength, 0 = orthographic
+  scale: 1,   // size of the pattern plane (1 = exactly fills the image)
+  ox: 0.5,    // position of the pattern center in the image (0..1)
   oy: 0.5,
-  quad: null, // 自定义四角（归一化坐标），非 null 时覆盖上面的参数
+  quad: null, // custom corners (normalized); overrides the parameters above when set
 };
 
 /**
- * 单位正方形 → 四边形 的单应矩阵（Heckbert 闭式解）。
- * q: [[x0,y0],[x1,y1],[x2,y2],[x3,y3]] 依次对应 (0,0) (1,0) (1,1) (0,1)。
- * 返回行优先 3×3 数组，(u,v,1) → (x·w, y·w, w)。
+ * Homography from the unit square to a quadrilateral (Heckbert's closed form).
+ * q: [[x0,y0],[x1,y1],[x2,y2],[x3,y3]] correspond to (0,0) (1,0) (1,1) (0,1).
+ * Returns a row-major 3×3 array, (u,v,1) → (x·w, y·w, w).
  */
 export function homographyFromQuad(q) {
   const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = q;
@@ -37,7 +37,7 @@ export function homographyFromQuad(q) {
   ];
 }
 
-/** 3×3 矩阵求逆；奇异时返回 null。 */
+/** Inverse of a 3×3 matrix; null if singular. */
 export function invert3(m) {
   const [a, b, c, d, e, f, g, h, i] = m;
   const A = e * i - f * h, B = -(d * i - f * g), C = d * h - e * g;
@@ -51,16 +51,16 @@ export function invert3(m) {
   ];
 }
 
-/** 用矩阵变换一个点，返回 [x, y, w]；w ≤ 0 表示点在地平线之后。 */
+/** Transforms a point, returning [x, y, w]; w ≤ 0 means the point is behind the horizon. */
 export function applyH(m, x, y) {
   const w = m[6] * x + m[7] * y + m[8];
   return [(m[0] * x + m[1] * y + m[2]) / w, (m[3] * x + m[4] * y + m[5]) / w, w];
 }
 
 /**
- * 参数化投影：把一个 scale·w × scale·h 的矩形平面在 3D 里依次做
- * roll（绕 z）、pitch（绕 x）、yaw（绕 y）旋转，再用针孔相机投回画面。
- * 返回画面像素坐标下的四个角。
+ * Parametric projection: rotates a scale·w × scale·h plane in 3D by roll (about z),
+ * pitch (about x) and yaw (about y), then projects it back with a pinhole camera.
+ * Returns the four corners in image pixels.
  */
 export function quadFromParams(p, w, h) {
   const hw = (p.scale * w) / 2, hh = (p.scale * h) / 2;
@@ -71,10 +71,10 @@ export function quadFromParams(p, w, h) {
     // roll
     let X = x * Math.cos(r) - y * Math.sin(r);
     let Y = x * Math.sin(r) + y * Math.cos(r);
-    // pitch：上边（Y<0）往远处倒
+    // pitch: top edge (Y<0) tilts away
     let Z = -Y * Math.sin(pi);
     Y = Y * Math.cos(pi);
-    // yaw：右边（X>0）往远处倒
+    // yaw: right edge (X>0) tilts away
     const X2 = X * Math.cos(ya) - Z * Math.sin(ya);
     Z = Z * Math.cos(ya) + X * Math.sin(ya);
     X = X2;
@@ -84,12 +84,12 @@ export function quadFromParams(p, w, h) {
   });
 }
 
-/** 当前投影在 w×h 画面上的四个角（像素）。 */
+/** Corners of the current projection on a w×h image (pixels). */
 export function quadPx(p, w, h) {
   return p.quad ? p.quad.map(([u, v]) => [u * w, v * h]) : quadFromParams(p, w, h);
 }
 
-/** 投影是否为「无变换」（图案正好铺满画面）。 */
+/** Whether the projection is the identity (pattern exactly fills the image). */
 export function isIdentityProj(p) {
   return !p.quad && p.roll === 0 && p.pitch === 0 && p.yaw === 0 &&
     p.scale === 1 && p.ox === 0.5 && p.oy === 0.5;

@@ -1,6 +1,6 @@
-// 把 index.html + style.css + src/*.js 打成一个单文件 dist/time-slice.html，
-// 可以直接双击用浏览器打开（不需要本地服务器）。
-// 用法：node scripts/build-single.mjs
+// Bundles index.html + style.css + src/*.js into a single file, dist/time-slice.html,
+// which opens with a double-click (no local server needed).
+// Usage: node scripts/build-single.mjs
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => readFileSync(join(root, p), 'utf8');
 
-// 依赖顺序：被依赖的模块在前
+// Dependency order: modules that others depend on come first
 const ORDER = ['projection.js', 'slicer.js', 'align.js', 'demo.js', 'gif.js', 'main.js'];
 const js = ORDER.map((f) => {
   const src = read(`src/${f}`)

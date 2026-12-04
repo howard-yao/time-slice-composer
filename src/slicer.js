@@ -1,26 +1,26 @@
-// 切片：为输出的每个像素决定取哪张照片。
-// 流程：像素 (x,y) --逆单应矩阵--> 图案空间 (u,v) --图案函数--> t ∈ [0,1) --> 切片编号 --> 照片编号
-// 想加新图案，只需在 PATTERNS 里加一个返回 t 的函数。
+// Slicing: decides which photo each output pixel comes from.
+// Pipeline: pixel (x,y) --inverse homography--> pattern space (u,v) --pattern fn--> t ∈ [0,1) --> slice index --> photo index
+// To add a pattern, add a function returning t to PATTERNS.
 
 export function rng(seed) {
   let s = seed >>> 0 || 1;
   return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
 }
 
-/** 连续图案超出 0..1 时的处理 */
+/** How continuous patterns handle t outside 0..1 */
 const EDGE_T = {
   clamp: (t) => (t < 0 ? 0 : t >= 1 ? 0.999999 : t),
   repeat: (t) => t - Math.floor(t),
   mirror: (t) => { const f = t - 2 * Math.floor(t / 2), r = f > 1 ? 2 - f : f; return r >= 1 ? 0.999999 : r; },
 };
-/** 方格超出范围时的处理 */
+/** How the grid handles cells outside the plane */
 const EDGE_I = {
   clamp: (k, n) => (k < 0 ? 0 : k >= n ? n - 1 : k),
   repeat: (k, n) => ((k % n) + n) % n,
   mirror: (k, n) => { const p = 2 * n, m = ((k % p) + p) % p; return m >= n ? p - 1 - m : m; },
 };
 
-/** 连续图案：返回未截断的 t（图案空间里 0..1 的范围对应一整轮切片） */
+/** Continuous patterns: return an unclamped t (0..1 in pattern space spans one full set of slices) */
 const PATTERNS = {
   rect(c) {
     const hl = Math.max(c.cx, 1e-3), hr = Math.max(1 - c.cx, 1e-3), ht = Math.max(c.cy, 1e-3), hb = Math.max(1 - c.cy, 1e-3);
@@ -44,23 +44,23 @@ const PATTERNS = {
 };
 
 /**
- * @param {number} w 输出宽
- * @param {number} h 输出高
- * @param {object} c 配置：
- *   act      参与合成的照片编号数组（按时间顺序）
+ * @param {number} w output width
+ * @param {number} h output height
+ * @param {object} c config:
+ *   act      indices of active photos, in time order
  *   mode     'rect' | 'circle' | 'linear' | 'angular' | 'grid'
- *   n        连续图案的切片数
- *   feather  边缘羽化 0..1（占一个切片宽度的比例）
- *   rev      反转时间方向
- *   cx, cy   图案中心（图案空间 0..1）
- *   ang      角度（条带/扇形）
- *   rows, cols, order, seed   方格参数
- *   edge     'clamp' | 'repeat' | 'mirror'  图案超出投影平面时的处理
- *   Hi       像素 → 图案空间 的 3×3 矩阵（缺省 = 铺满画面）
- *   M        保留区蒙版（Uint8，0..255），可为 null
- *   base     保留区使用的照片编号
+ *   n        number of slices for continuous patterns
+ *   feather  edge feather 0..1 (fraction of one slice width)
+ *   rev      reverse time direction
+ *   cx, cy   pattern center (pattern space, 0..1)
+ *   ang      angle (stripes / wedges)
+ *   rows, cols, order, seed   grid parameters
+ *   edge     'clamp' | 'repeat' | 'mirror'  what to do outside the projected plane
+ *   Hi       3×3 matrix pixel → pattern space (default = fills the image)
+ *   M        mask (Uint8, 0..255), may be null
+ *   base     photo index used inside the mask
  * @returns {{A:Uint8Array,B:Uint8Array,WB:Uint8Array,M:Uint8Array|null,base:number}}
- *   每个像素 = A 照片 ×(1-WB/255) + B 照片 ×(WB/255)，再按 M 混入 base 照片
+ *   each pixel = photo A ×(1-WB/255) + photo B ×(WB/255), then blended with the base photo by M
  */
 export function buildLabels(w, h, c) {
   const act = c.act, m = act.length, n = w * h;
@@ -123,13 +123,13 @@ export function buildLabels(w, h, c) {
 }
 
 /**
- * 动画：把照片在时间轴上的位置整体平移 s 步。j 是照片在参与列表里的位置（0..m-1）。
- * loop=true：首尾相接（最后一张之后直接回到第一张）；false：往返，走到头折回，没有跳变。
+ * Animation: shifts every photo's position on the timeline by s steps. j is the photo's position in the active list (0..m-1).
+ * loop=true: wrap around (after the last photo comes the first); false: ping-pong, turning back at the ends with no jump.
  */
 export function cyclePos(j, s, m, loop) {
   if (m <= 1) return 0;
   const P = loop ? m : 2 * m - 2, q = (((j + s) % P) + P) % P;
   return q < m ? q : P - q;
 }
-/** 动画转一整轮需要的步数 */
+/** Number of steps in one full animation loop */
 export const cycleLength = (m, loop) => (m <= 1 ? 1 : loop ? m : 2 * m - 2);

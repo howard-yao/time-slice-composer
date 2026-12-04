@@ -1,7 +1,7 @@
-// 自动对齐：梯度图金字塔 + 归一化互相关（NCC）平移搜索。
-// 用梯度而不是亮度，是因为白天和夜晚亮度差很多，但建筑边缘基本不变。
+// Auto-alignment: gradient-image pyramid + normalized cross-correlation (NCC) translation search.
+// Gradients are used instead of brightness because day and night differ hugely in brightness, while edges barely change.
 
-/** RGBA → 灰度 Float32Array */
+/** RGBA → grayscale Float32Array */
 export function toGray(rgba, w, h) {
   const d = new Float32Array(w * h);
   for (let i = 0, j = 0; i < d.length; i++, j += 4) d[i] = 0.299 * rgba[j] + 0.587 * rgba[j + 1] + 0.114 * rgba[j + 2];
@@ -26,14 +26,14 @@ function gradient(g) {
   return { w, h, d: o };
 }
 
-/** 灰度图 → 梯度金字塔（第 0 层最大，最高层宽度 < 100px） */
+/** Grayscale → gradient pyramid (level 0 is largest, top level is < 100px wide) */
 export function buildPyramid(gray) {
   const L = [gray];
   while (L[L.length - 1].w >= 100) L.push(halve(L[L.length - 1]));
   return L.map(gradient);
 }
 
-/** A(x) 与 B(x+s) 的 NCC */
+/** NCC between A(x) and B(x+s) */
 function nccAt(A, B, sx, sy) {
   const w = A.w, h = A.h, m = 2;
   const xs = Math.max(m, m - sx), xe = Math.min(w - m, w - m - sx);
@@ -55,8 +55,8 @@ function nccAt(A, B, sx, sy) {
 }
 
 /**
- * 求 B 相对 A 的平移 s，使 B(x+s) ≈ A(x)。
- * 最高层搜索 ±12% 画幅，之后每层 ±2 像素细化。返回归一化位移（占宽/高的比例）。
+ * Finds the shift s of B relative to A such that B(x+s) ≈ A(x).
+ * Searches ±12% of the frame at the top level, then refines ±2 px per level. Returns a normalized shift (fraction of width/height).
  */
 export function pairShift(PA, PB, range = 0.12) {
   const top = PA.length - 1;

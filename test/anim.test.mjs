@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import { cyclePos, cycleLength } from '../src/slicer.js';
 import { lzwEncode, medianCut, indexFrame, GifWriter } from '../src/gif.js';
 
-test('往返循环：走到最后一张折回，没有跳变', () => {
+test('ping-pong loop turns back at the last photo with no jump', () => {
   const seq = [...Array(7).keys()].map((s) => cyclePos(0, s, 4, false));
   assert.deepEqual(seq, [0, 1, 2, 3, 2, 1, 0]);
   assert.equal(cycleLength(4, false), 6);
   assert.equal(cyclePos(1, -2, 4, false), 1);
 });
 
-test('首尾相接循环与单张照片', () => {
+test('wrap-around loop and a single photo', () => {
   assert.equal(cyclePos(3, 1, 4, true), 0);
   assert.equal(cyclePos(0, -1, 4, true), 3);
   assert.equal(cycleLength(4, true), 4);
@@ -18,7 +18,7 @@ test('首尾相接循环与单张照片', () => {
   assert.equal(cycleLength(1, true), 1);
 });
 
-// 测试用的 GIF LZW 解码器
+// GIF LZW decoder used by the tests
 function lzwDecode(bytes, minCode) {
   let pos = 0, bit = 0;
   const read = (n) => { let v = 0; for (let i = 0; i < n; i++) { v |= ((bytes[pos] >> bit) & 1) << i; if (++bit === 8) { bit = 0; pos++; } } return v; };
@@ -39,7 +39,7 @@ function lzwDecode(bytes, minCode) {
   return out;
 }
 
-test('LZW 编码可以无损解回来（含字典写满后的 CLEAR）', () => {
+test('LZW round-trips losslessly (including CLEAR when the dictionary fills up)', () => {
   let s = 7;
   const r = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s >>> 24; };
   const px = new Uint8Array(60000);
@@ -48,7 +48,7 @@ test('LZW 编码可以无损解回来（含字典写满后的 CLEAR）', () => {
   assert.deepEqual(lzwDecode(lzwEncode(new Uint8Array([9]), 8), 8), [9]);
 });
 
-test('少于 256 色的图：每种颜色得到不同的下标', () => {
+test('an image with < 256 colours gets a distinct index per colour', () => {
   const cols = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [250, 250, 250]], w = 8, h = 2, rgba = new Uint8Array(w * h * 4);
   for (let p = 0; p < w * h; p++) rgba.set([...cols[p % 4], 255], p * 4);
   const { pal, n } = medianCut(rgba);

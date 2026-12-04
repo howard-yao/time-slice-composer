@@ -1,81 +1,89 @@
-# 时间切片合成器 · Time Slice
+# Time Slice Composer
 
-把同一机位拍的一组照片（比如日落前后每隔几分钟拍一张）在浏览器里**自动对齐**，再按**可投影、可旋转的图案**切开拼成一张时间切片图。
+Take a series of photos from the same spot (say, one every few minutes from sunset into the night), **align them automatically** in the browser, then cut them along a **projectable, rotatable pattern** and blend them into a single time-slice image or a looping GIF.
 
-纯前端：没有后端，不需要构建工具，照片也不会上传到任何服务器。
+Pure front end: no backend, no build step required, and your photos never leave your machine.
 
-![界面截图](docs/screenshot.png)
+**Live demo:** https://howard-yao.github.io/time-slice-composer/
 
-## 功能
+![Screenshot](docs/screenshot.png)
 
-- **从视频截取**：选一段视频（或直接拖进来），设好起点、终点和张数，均匀截出 JPEG 帧，再当作照片参与对齐和切片。浏览器要能解码这个视频，HEVC 的 MOV 请先转成 H.264 MP4。
-- **自动对齐**：先把每张照片转成梯度图，在图像金字塔上从粗到细做归一化互相关（NCC）搜索，求出逐帧的平移量，再自动裁掉对齐后露出的黑边。用梯度而不用亮度，是因为白天和夜晚亮度差很大，建筑边缘却基本不变。
-- **切片图案**：同心矩形、同心圆、条带、扇形、方格。方格的排列方式有逐行、蛇形、逐列、对角线、由外向内、随机。可以调切片数、中心、角度、边缘羽化，也可以反转时间方向。
-- **2D 投影**：图案先画在一块平面上，再把这块平面在 3D 里做旋转、俯仰、偏航，加上透视后投回画面。方格因此可以看起来斜放、躺平成地板、立成侧墙。也可以切到「拖动四角」，直接拉四个角点做任意透视。
-- **超出范围**：投影平面没覆盖到的区域，可以选择镜像延续、重复平铺或停在首尾。
-- **保留区**：用笔刷涂出的区域不参与切片，整块取自你指定的那张照片。比如建筑都用夜景那张，只切天空。
-- **播放与动图**：每一步把所有切片里的照片整体往外（或往里）挪一张，时间像波纹一样传出去，可以往返或首尾相接地循环，步与步之间可以平滑过渡。可以导出成循环 GIF（自带编码器，无依赖）。
-- **全分辨率导出**：导出时逐张解码原图重新合成，结果是 JPEG 或 PNG。
+## Features
 
-## 使用
+- **Auto-alignment**: each photo is turned into a gradient image, then a coarse-to-fine normalized cross-correlation (NCC) search over an image pyramid finds the per-frame shift, and the black borders left after alignment are cropped. Gradients are used instead of brightness because day and night shots differ hugely in brightness while edges barely change.
+- **Frames from video**: pick (or drop in) a video, set a start, an end and a frame count, and evenly spaced JPEG frames are extracted and treated just like photos. The browser has to be able to decode the video; convert HEVC `.mov` files to H.264 MP4 first.
+- **Slice patterns**: concentric rectangles, concentric circles, stripes, wedges and a grid. The grid can be ordered row by row, snake, column by column, diagonal, rings (outside in) or random. Slice count, center, angle and edge feather are adjustable, and time can be reversed.
+- **2D projection**: the pattern is drawn on a flat plane, which is rotated (roll / pitch / yaw) in 3D and projected back with perspective. A grid can look tilted, lie flat as a floor or stand up as a side wall. Or switch to “Drag corners” and pull the four corners into any perspective.
+- **Outside the plane**: areas the projected plane doesn't cover can mirror, repeat or clamp to the first/last photo.
+- **Mask**: areas you paint with the brush are not sliced and come entirely from one photo of your choice — e.g. take every building from the night shot and slice only the sky.
+- **Playback & GIF**: each step moves every slice on to the next photo, so time ripples outward (or inward) ring by ring. Loop as ping-pong (seamless) or wrap-around, with optional smooth transitions between steps, and export a looping GIF (built-in encoder, no dependencies).
+- **Full-resolution export**: on export every original is decoded again and re-composited, producing a JPEG or PNG at full resolution. If playback is paused on a step, that step is what gets exported.
 
-线上版本：开启 GitHub Pages 之后，地址是 `https://<你的用户名>.github.io/<仓库名>/`。
+## Usage
 
-本地运行有两种方式：
+Online: https://howard-yao.github.io/time-slice-composer/
+
+Running locally:
 
 ```bash
-# 方式一：开发版（ES 模块，需要本地服务器）
-python3 -m http.server 8000      # 然后打开 http://localhost:8000
+# Option 1: single-file build (just double-click)
+dist/time-slice.html
 
-# 方式二：单文件版（双击就能用）
-open dist/time-slice.html
+# Option 2: dev version (ES modules, needs a local server)
+python3 -m http.server 8000      # then open http://localhost:8000
 ```
 
-拍摄建议：上三脚架；曝光和白平衡用手动或锁定；日落前后每 3–5 分钟拍一张，总共拍 10–40 张。
+On Windows you can double-click `start.bat` instead of option 2; it starts the server with whichever of `py`, `python` or `npx serve` it finds.
 
-## 部署到 GitHub Pages
+Shooting tips: use a tripod; lock or set exposure and white balance manually; around sunset, shoot every 3–5 minutes for 10–40 frames in total.
 
-1. 把这个文件夹推到一个新仓库的 `main` 分支。
-2. 在仓库的 **Settings → Pages** 里，把 **Source** 设成 **GitHub Actions**。
-3. 之后每次 push，`.github/workflows/pages.yml` 都会先跑测试、生成单文件版，然后发布。
+## Deploying to GitHub Pages
 
-## 项目结构
+1. Push this folder to the `main` branch of a repository.
+2. In the repository's **Settings → Pages**, set **Source** to **GitHub Actions**.
+3. From then on, every push runs `.github/workflows/pages.yml`, which runs the tests, builds the single-file version and publishes it.
+
+## Project structure
 
 ```
-index.html              界面
-style.css               样式
+index.html              UI
+style.css               Styles
 src/
-  main.js               状态、交互、预览渲染、导出
-  align.js              自动对齐（梯度金字塔 + NCC）
-  slicer.js             切片：像素 → 图案空间 → 切片编号 → 照片编号
-  projection.js         单应矩阵、参数化 3D 投影
-  demo.js               程序生成的示例素材
-  gif.js                GIF 编码器（中位切分量化 + 抖动 + LZW）
-test/*.test.mjs        投影、切片、动画循环与 GIF 编码的单元测试（node --test）
-scripts/build-single.mjs  打包成 dist/time-slice.html
+  main.js               State, interaction, preview rendering, playback, export
+  align.js              Auto-alignment (gradient pyramid + NCC)
+  slicer.js             Slicing: pixel → pattern space → slice index → photo index; animation loop
+  projection.js         Homographies, parametric 3D projection
+  gif.js                GIF encoder (median-cut quantization + dithering + LZW)
+  demo.js               Procedurally generated demo material
+test/*.test.mjs         Unit tests for projection, slicing, animation loops and GIF encoding (node --test)
+scripts/build-single.mjs  Bundles everything into dist/time-slice.html
+start.bat               Windows: start a local server
 ```
 
-## 原理
+## How it works
 
-对输出图上的每个像素 `(x, y)`，依次做三步：
+For every output pixel `(x, y)`:
 
-1. 用投影的逆单应矩阵把它映射回图案空间，得到 `(u, v)`。投影平面在图案空间里就是单位正方形。
-2. 用图案函数算出 `t = pattern(u, v)`。比如同心矩形取到中心的相对距离，条带取在某个方向上的投影长度。
-3. 计算 `floor(t × 切片数)` 得到切片编号，再均匀映射到照片编号。羽化时，靠近边界的像素在相邻两张照片之间混合。
+1. Map it back to pattern space with the inverse homography of the projection, giving `(u, v)`. The projected plane is the unit square in pattern space.
+2. Evaluate `t = pattern(u, v)`. For concentric rectangles that is the relative distance to the center; for stripes, the projected length along a direction.
+3. `floor(t × slices)` gives the slice index, which is spread evenly across the photos. With feathering, pixels near a boundary blend the two neighbouring photos.
 
-想加新图案，在 `src/slicer.js` 的 `PATTERNS` 里加一个返回 `t` 的函数就行。
+Playback shifts the slice → photo mapping by one photo per step, so the whole pattern of time moves outward (or inward).
 
-## 局限与可以继续做的
+To add a new pattern, add a function returning `t` to `PATTERNS` in `src/slicer.js`.
 
-- 对齐目前只校正**平移**。手持拍摄时照片之间会有旋转或透视变化，那就需要特征点（ORB/AKAZE）配合 RANSAC 估计单应矩阵，例如用 OpenCV.js。
-- 投影后的硬边没有做抗锯齿。可以开一点羽化，或者导出大尺寸后再缩小。
-- 浏览器不一定能解码 HEIC，请先转成 JPEG。
+## Limitations and ideas
 
-## 开发
+- Alignment only corrects **translation**. Hand-held shots also rotate or change perspective between frames; that needs feature points (ORB/AKAZE) and RANSAC to estimate a homography, e.g. with OpenCV.js.
+- Hard edges after projection aren't anti-aliased. Add a little feather, or export large and downscale.
+- Browsers may not decode HEIC; convert to JPEG first.
+- GIFs are limited to 256 colours per frame and can get large; MP4/WebM export would be smaller and look better.
+
+## Development
 
 ```bash
-npm test          # 运行单元测试
-npm run build     # 重新生成 dist/time-slice.html
+npm test          # run unit tests
+npm run build     # regenerate dist/time-slice.html
 ```
 
 MIT License

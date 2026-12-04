@@ -1,10 +1,10 @@
-// 最小的 GIF89a 编码器，无依赖。
-// 每帧单独量化成 ≤256 色（5 位/通道直方图 + 中位切分），可选 Floyd–Steinberg 抖动，
-// LZW 压缩，无限循环。够用来导出几百帧以内、长边 1000 像素以内的动图。
+// A minimal, dependency-free GIF89a encoder.
+// Each frame gets its own ≤256-colour palette (5-bit-per-channel histogram + median cut), optional
+// Floyd–Steinberg dithering, LZW compression, infinite loop. Good for a few hundred frames up to ~1000 px.
 
 const chOf = (k, c) => (k >> (10 - 5 * c)) & 31;
 
-/** 中位切分：RGBA 像素 → 调色板 { pal: Uint8Array(768), n: 颜色数 } */
+/** Median cut: RGBA pixels → palette { pal: Uint8Array(768), n: number of colours } */
 export function medianCut(rgba, maxColors = 256) {
   const hist = new Uint32Array(32768);
   for (let i = 0; i < rgba.length; i += 4) hist[((rgba[i] >> 3) << 10) | ((rgba[i + 1] >> 3) << 5) | (rgba[i + 2] >> 3)]++;
@@ -47,7 +47,7 @@ export function medianCut(rgba, maxColors = 256) {
   return { pal, n: Math.max(1, boxes.length) };
 }
 
-/** 把 RGBA 映射到调色板下标；dither=true 时做 Floyd–Steinberg 误差扩散 */
+/** Maps RGBA to palette indices; dither=true applies Floyd–Steinberg error diffusion */
 export function indexFrame(rgba, w, h, pal, nc, dither) {
   const out = new Uint8Array(w * h), cache = new Int16Array(32768).fill(-1);
   const near = (r, g, b) => {
@@ -88,10 +88,10 @@ export function indexFrame(rgba, w, h, pal, nc, dither) {
   return out;
 }
 
-// LZW 字典：下标 = 前缀码 × 256 + 新像素，值 = 新码（0 表示没有）
+// LZW dictionary: index = prefix code × 256 + next pixel, value = new code (0 = none)
 const TRIE = new Int16Array(4096 * 256);
 
-/** GIF 变长 LZW 压缩，返回码流字节（未分块） */
+/** GIF variable-length LZW compression; returns the code stream bytes (not yet split into sub-blocks) */
 export function lzwEncode(px, minCode = 8) {
   const CLEAR = 1 << minCode, EOI = CLEAR + 1;
   let buf = new Uint8Array(Math.max(1024, px.length >> 1)), len = 0;
@@ -115,7 +115,7 @@ export function lzwEncode(px, minCode = 8) {
   return buf.subarray(0, len);
 }
 
-/** 用法：const g = new GifWriter(w, h); g.addFrame(rgba, 延时(1/100 秒)); new Blob(g.end(), {type:'image/gif'}) */
+/** Usage: const g = new GifWriter(w, h); g.addFrame(rgba, delay in 1/100 s); new Blob(g.end(), {type:'image/gif'}) */
 export class GifWriter {
   constructor(w, h, loop = 0) {
     this.w = w; this.h = h;
@@ -129,7 +129,7 @@ export class GifWriter {
     const { w, h } = this, { pal, n } = medianCut(rgba), idx = indexFrame(rgba, w, h, pal, n, dither);
     const head = new Uint8Array([
       0x21, 0xf9, 4, 0, delayCs & 255, (delayCs >> 8) & 255, 0, 0,
-      0x2c, 0, 0, 0, 0, w & 255, w >> 8, h & 255, h >> 8, 0x87, // 0x87：使用 256 色局部调色板
+      0x2c, 0, 0, 0, 0, w & 255, w >> 8, h & 255, h >> 8, 0x87, // 0x87: 256-colour local palette
     ]);
     const data = lzwEncode(idx, 8), nb = Math.ceil(data.length / 255), body = new Uint8Array(data.length + nb + 2);
     body[0] = 8;

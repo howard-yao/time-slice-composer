@@ -1,7 +1,7 @@
 {
   "name": "time-slice",
   "version": "1.0.0",
-  "description": "在浏览器里把多张同机位照片自动对齐，并按可投影的图案做时间切片合成",
+  "description": "Align photos from one spot in the browser and blend them into a time-slice image with projectable slice patterns",
   "type": "module",
   "private": true,
   "license": "MIT",

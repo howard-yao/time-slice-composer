@@ -1,12 +1,12 @@
-/* VOICE: 安静、专业的暗房工具，照片永远是主角
-   IDEA: 灯箱上的一叠底片，用一把可换刀模、可倾斜的切刀来拼
-   PICTURE: 大幅实时合成预览，叠加投影框、中心十字与保留区蒙版
-   COLOUR and TYPE: 夜空墨色底，暮色粉作唯一强调；系统中文黑体
-   LAYOUT: 左预览右参数，窄屏上下堆叠 */
+/* VOICE: a quiet, professional darkroom tool where the photos are the star
+   IDEA: a stack of negatives on a light table, cut with a swappable, tiltable die
+   PICTURE: a large live preview with the projection frame, center cross and mask overlaid
+   COLOUR and TYPE: night-sky ink ground, dusk pink as the only accent; system UI font
+   LAYOUT: preview left, controls right; stacked on narrow screens */
 :root{color-scheme:light dark;--bg:light-dark(#eceef2,#0c1017);--panel:light-dark(#fff,#151b25);--ink:light-dark(#121722,#e4e9f1);--mute:light-dark(#5a6374,#8d98aa);--line:light-dark(#d8dce4,#253043);--acc:#ff4f86}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 -apple-system,"PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei",sans-serif;overflow-x:clip}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;overflow-x:clip}
 button,select,input{font:inherit;color:inherit}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
@@ -31,7 +31,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 350px;gap:16px;padding:0 m
 .panel section:first-child{border-top:0}
 h2{font-size:14px;margin:0 0 10px;font-weight:650;display:flex;justify-content:space-between;gap:8px}
 h2 small{font-weight:400;color:var(--mute)}
-.row{display:grid;grid-template-columns:4.6em minmax(0,1fr) 3.6em;align-items:center;gap:8px;margin:4px 0;font-size:14px}
+.row{display:grid;grid-template-columns:6.4em minmax(0,1fr) 3.6em;align-items:center;gap:8px;margin:4px 0;font-size:14px}
 .row output{text-align:right;font-variant-numeric:tabular-nums;color:var(--mute);white-space:nowrap}
 .row select{grid-column:span 2}
 input[type=range]{width:100%;accent-color:var(--acc);height:28px}
@@ -62,6 +62,6 @@ dialog{border:0;border-radius:12px;padding:14px;background:var(--panel);color:va
 dialog img{display:block;max-width:86vw;max-height:72vh}
 #vdlg{width:min(760px,92vw)}
 #vdlg video{display:block;width:100%;max-height:48vh;background:#000;border-radius:8px;margin-bottom:10px}
-.vgrid{display:grid;grid-template-columns:3em minmax(0,1fr) auto;gap:8px;align-items:center;font-size:14px}
+.vgrid{display:grid;grid-template-columns:3.8em minmax(0,1fr) auto;gap:8px;align-items:center;font-size:14px}
 .vgrid input{min-height:36px;width:100%;border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:4px 8px;font-size:16px}
 .vbtns{justify-content:flex-end;margin:8px 0 0}.vbtns .pri{width:auto;padding-inline:18px}

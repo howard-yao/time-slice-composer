@@ -1,4 +1,4 @@
-// 界面、状态、预览与导出。算法本身在 align.js / slicer.js / projection.js。
+// UI, state, preview and export. The algorithms live in align.js / slicer.js / projection.js.
 import { DEFAULT_PROJ, homographyFromQuad, invert3, applyH, quadPx, isIdentityProj } from './projection.js';
 import { toGray, buildPyramid, pairShift } from './align.js';
 import { buildLabels, cyclePos, cycleLength } from './slicer.js';
@@ -25,13 +25,13 @@ const st = {
 try {
   const saved = JSON.parse(localStorage.getItem(STORE) || '{}');
   Object.assign(st, saved, { proj: { ...DEFAULT_PROJ, ...(saved.proj || {}) } });
-} catch (e) { /* 无痕模式等，忽略 */ }
+} catch (e) { /* private mode etc. — ignore */ }
 const persist = () => { try { localStorage.setItem(STORE, JSON.stringify(st)); } catch (e) { /* ignore */ } };
 const status = (t) => { $('#status').textContent = t; };
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
 
-/* ---------- 读取照片 ---------- */
+/* ---------- Loading photos ---------- */
 function sizePreview() {
   const k = Math.min(1, PREV_MAX / Math.max(W0, H0));
   PW = Math.round(W0 * k); PH = Math.round(H0 * k);
@@ -51,8 +51,8 @@ async function addFiles(list) {
   if (isDemo || !frames.length) { frames = []; W0 = H0 = 0; isDemo = false; $('#demoNote').hidden = true; }
   let bad = 0;
   for (let i = 0; i < files.length; i++) {
-    if (frames.length >= MAX_FRAMES) { status(`最多 ${MAX_FRAMES} 张，其余已忽略`); break; }
-    status(`读取中 ${i + 1}/${files.length}…`);
+    if (frames.length >= MAX_FRAMES) { status(`At most ${MAX_FRAMES} photos; the rest were skipped`); break; }
+    status(`Loading ${i + 1}/${files.length}…`);
     let bmp;
     try { bmp = await createImageBitmap(files[i]); } catch (e) { bad++; continue; }
     if (!W0) { W0 = bmp.width; H0 = bmp.height; sizePreview(); }
@@ -62,14 +62,14 @@ async function addFiles(list) {
     if (bmp.close) bmp.close();
     await tick();
   }
-  if (bad) status(`${bad} 张无法解码（多半是 HEIC，请先转成 JPEG）`);
+  if (bad) status(`${bad} file(s) could not be decoded (probably HEIC — convert to JPEG first)`);
   frames.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   st.n = Math.min(64, Math.max(2, frames.length));
   syncInputs();
   await runAlign();
 }
 
-/* ---------- 对齐 ---------- */
+/* ---------- Alignment ---------- */
 const pyramidOf = (f) => f.pyr || (f.pyr = buildPyramid(f.gray));
 async function runAlign() {
   if (!frames.length) { relayout(); return; }
@@ -77,13 +77,13 @@ async function runAlign() {
   if (!frames.includes(refFrame)) refFrame = frames[0];
   if (!st.align || frames.length < 2) frames.forEach((f) => { f.s = { x: 0, y: 0 }; });
   else {
-    status('对齐中…');
+    status('Aligning…');
     let ax = 0, ay = 0;
     frames[0].s = { x: 0, y: 0 };
     for (let i = 1; i < frames.length; i++) {
       const d = pairShift(pyramidOf(frames[i - 1]), pyramidOf(frames[i]));
       ax += d.x; ay += d.y; frames[i].s = { x: ax, y: ay };
-      if (i % 2 === 0) { status(`对齐中 ${i}/${frames.length - 1}…`); await tick(); if (tok !== alignTok) return; }
+      if (i % 2 === 0) { status(`Aligning ${i}/${frames.length - 1}…`); await tick(); if (tok !== alignTok) return; }
     }
     const { x: rx, y: ry } = refFrame.s;
     frames.forEach((f) => { f.s = { x: f.s.x - rx, y: f.s.y - ry }; });
@@ -97,7 +97,7 @@ function computeCrop() {
     x0 = Math.max(x0, -f.s.x); x1 = Math.min(x1, 1 - f.s.x);
     y0 = Math.max(y0, -f.s.y); y1 = Math.min(y1, 1 - f.s.y);
   }
-  if (x1 - x0 < 0.3 || y1 - y0 < 0.3) { status('对齐位移过大，可能没对上——可以关掉自动对齐试试'); x0 = y0 = 0; x1 = y1 = 1; }
+  if (x1 - x0 < 0.3 || y1 - y0 < 0.3) { status('Alignment offsets are very large, so it may have failed. Try turning auto-align off.'); x0 = y0 = 0; x1 = y1 = 1; }
   crop = { x0, y0, x1, y1 };
 }
 function rebuildAligned() {
@@ -117,7 +117,7 @@ function relayout() {
   listFrames(); render();
 }
 
-/* ---------- 切片配置 ---------- */
+/* ---------- Slice configuration ---------- */
 function active() { const a = []; frames.forEach((f, i) => { if (f.on) a.push(i); }); return a; }
 function baseIdx(act) { return st.base >= 0 && st.base < frames.length ? st.base : act[act.length - 1]; }
 const forwardH = (w, h) => homographyFromQuad(quadPx(st.proj, w, h));
@@ -135,10 +135,10 @@ function maskAt(w, h) {
   return M;
 }
 
-/* ---------- 预览 ---------- */
+/* ---------- Preview ---------- */
 let rq = 0;
 const schedule = () => { if (!rq) rq = requestAnimationFrame(() => { rq = 0; render(); }); };
-let LBL = null; // 当前预览的切片标签（参数变了才重算，播放时只重新合成）
+let LBL = null; // slice labels for the preview (rebuilt only when settings change; playback only re-composites)
 function render() {
   persist();
   if (!frames.length || !aligned.length || !active().length) { LBL = null; vctx.clearRect(0, 0, view.width, view.height); drawOverlay(); return; }
@@ -147,16 +147,17 @@ function render() {
   drawOverlay();
 }
 
-/* ---------- 播放：所有切片的照片整体沿时间轴平移 ---------- */
+/* ---------- Playback: shift every slice’s photo along the timeline ---------- */
 let playing = false, animPhase = 0, lastT = 0, animRaf = 0, lastShown = -1;
 const animLoop = () => st.animLoop === 'loop';
 const animPeriod = () => cycleLength(active().length, animLoop());
 const shownPhase = () => (st.animSmooth ? animPhase : Math.floor(animPhase));
 const gifSub = () => (st.animSmooth ? Math.max(1, Math.min(4, Math.floor(50 / st.animFps))) : 1);
 /**
- * 第 phase 步时，每张照片（frames 下标）该换成哪张。
- * lo / hi 是相邻两个整数步，fr（0..255）是两者之间的过渡权重。
- * 「向外」= 内圈的照片挪到外圈；反转时间方向时切片编号是倒着的，所以方向也跟着翻。
+ * Which photo each photo (index into frames) turns into at step `phase`.
+ * lo / hi are the two neighbouring whole steps; fr (0..255) is the blend weight between them.
+ * "Outward" = photos move from inner slices to outer ones. With reversed time the slice
+ * numbering is flipped, so the direction is flipped too.
  */
 function remap(phase) {
   const act = active(), m = act.length, n = frames.length, loop = animLoop();
@@ -200,19 +201,19 @@ function setPlaying(on) {
   playing = on && active().length > 1;
   lastT = 0; cancelAnimationFrame(animRaf);
   if (playing) animRaf = requestAnimationFrame(animStep);
-  else if (on) status('至少要两张参与的照片才能播放');
-  $('#play').textContent = playing ? '暂停' : '播放';
+  else if (on) status('Playback needs at least two active photos');
+  $('#play').textContent = playing ? 'Pause' : 'Play';
   $('#play').setAttribute('aria-pressed', String(playing));
 }
 function animInfo() {
   const m = active().length, P = animPeriod();
-  $('#animInfo').textContent = m > 1 ? `一轮 ${P} 步 · ${(P / st.animFps).toFixed(1)} 秒` : '';
-  $('#gifInfo').textContent = m > 1 ? `· ${P * gifSub()} 帧` : '';
+  $('#animInfo').textContent = m > 1 ? `${P} steps per loop · ${(P / st.animFps).toFixed(1)} s` : '';
+  $('#gifInfo').textContent = m > 1 ? `· ${P * gifSub()} frames` : '';
 }
 $('#play').onclick = () => setPlaying(!playing);
 $('#animReset').onclick = () => { animPhase = 0; paint(); };
 
-/* ---------- 叠加层：投影框、方格线、中心、笔刷 ---------- */
+/* ---------- Overlay: projection frame, grid lines, center, brush ---------- */
 let hover = null;
 const cssScale = () => OW / (ov.getBoundingClientRect().width || OW);
 function line(H, u0, v0, u1, v1) {
@@ -263,7 +264,7 @@ function drawOverlay() {
   }
 }
 
-/* ---------- 预览上的交互 ---------- */
+/* ---------- Pointer interaction on the preview ---------- */
 const pointerPos = (e) => { const r = ov.getBoundingClientRect(); return { x: ((e.clientX - r.left) * OW) / r.width, y: ((e.clientY - r.top) * OH) / r.height }; };
 const toMask = (p) => ({ x: crop.x0 * PW + (p.x * (crop.x1 - crop.x0) * PW) / OW, y: crop.y0 * PH + (p.y * (crop.y1 - crop.y0) * PH) / OH });
 function setCenter(p) {
@@ -332,40 +333,40 @@ document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !/INPUT|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); $('#undo').click(); }
 });
 
-/* ---------- 照片列表 ---------- */
+/* ---------- Photo list ---------- */
 function listFrames() {
   const L = $('#frames');
   L.textContent = '';
   frames.forEach((f, i) => {
     const row = document.createElement('div'); row.className = 'fr';
-    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = f.on; cb.setAttribute('aria-label', '参与合成');
+    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = f.on; cb.setAttribute('aria-label', 'Include in composite');
     cb.onchange = () => { f.on = cb.checked; relayout(); };
     const th = document.createElement('canvas'); th.width = 64; th.height = Math.max(1, Math.round((64 * PH) / PW));
     th.getContext('2d').drawImage(f.prev, 0, 0, th.width, th.height);
     const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = `${i + 1}. ${f.name}`; nm.title = f.name;
     const sh = document.createElement('span'); sh.className = 'sh'; sh.textContent = st.align ? `${Math.round(f.s.x * W0)}, ${Math.round(f.s.y * H0)}` : '';
-    const up = document.createElement('button'); up.textContent = '↑'; up.setAttribute('aria-label', '上移'); up.disabled = i === 0;
-    const dn = document.createElement('button'); dn.textContent = '↓'; dn.setAttribute('aria-label', '下移'); dn.disabled = i === frames.length - 1;
+    const up = document.createElement('button'); up.textContent = '↑'; up.setAttribute('aria-label', 'Move up'); up.disabled = i === 0;
+    const dn = document.createElement('button'); dn.textContent = '↓'; dn.setAttribute('aria-label', 'Move down'); dn.disabled = i === frames.length - 1;
     up.onclick = () => { [frames[i - 1], frames[i]] = [frames[i], frames[i - 1]]; runAlign(); };
     dn.onclick = () => { [frames[i + 1], frames[i]] = [frames[i], frames[i + 1]]; runAlign(); };
     row.append(cb, th, nm, sh, up, dn);
     L.append(row);
   });
-  $('#count').textContent = frames.length ? `${active().length}/${frames.length} 张参与` : '还没有照片';
+  $('#count').textContent = frames.length ? `${active().length}/${frames.length} in use` : 'No photos yet';
   const sel = $('#base');
   sel.textContent = '';
-  const o0 = document.createElement('option'); o0.value = '-1'; o0.textContent = '最后一张参与的照片'; sel.append(o0);
+  const o0 = document.createElement('option'); o0.value = '-1'; o0.textContent = 'Last active photo'; sel.append(o0);
   frames.forEach((f, i) => { const o = document.createElement('option'); o.value = String(i); o.textContent = `${i + 1}. ${f.name}`; sel.append(o); });
   sel.value = String(st.base >= 0 && st.base < frames.length ? st.base : -1);
   animInfo();
 }
 
-/* ---------- 参数绑定 ---------- */
+/* ---------- Settings bindings ---------- */
 const KEYS = ['n', 'cx', 'cy', 'ang', 'feather', 'rev', 'rows', 'cols', 'order', 'edge', 'align', 'brush', 'showMask', 'base', 'animFps', 'animDir', 'animLoop', 'animSmooth'];
 const PKEYS = ['roll', 'pitch', 'yaw', 'persp', 'scale', 'ox', 'oy'];
 const fmt = (k, v) => (['cx', 'cy', 'feather', 'ox', 'oy'].includes(k) ? Math.round(v * 100) + '%'
-  : ['ang', 'roll', 'pitch', 'yaw'].includes(k) ? v + '°' : k === 'brush' ? v + 'px' : k === 'animFps' ? v + '/秒' : k === 'scale' ? (+v).toFixed(2) + '×' : String(v));
-function syncProjLabel() { $('#projState').innerHTML = st.proj.quad ? '<span class="tag">自定义四角</span>' : ''; }
+  : ['ang', 'roll', 'pitch', 'yaw'].includes(k) ? v + '°' : k === 'brush' ? v + 'px' : k === 'animFps' ? v + '/s' : k === 'scale' ? (+v).toFixed(2) + '×' : String(v));
+function syncProjLabel() { $('#projState').innerHTML = st.proj.quad ? '<span class="tag">custom corners</span>' : ''; }
 function syncInputs() {
   for (const k of KEYS) {
     const el = $('#' + k); if (!el) continue;
@@ -438,8 +439,8 @@ document.addEventListener('drop', (e) => {
   if (v) openVideo(v); else if (fs.length) addFiles(fs);
 });
 
-/* ---------- 从视频截取帧 ---------- */
-// 每一帧画到 canvas 再编码成 JPEG File，之后和普通照片走同一条路（addFiles → 对齐 → 切片 → 导出）。
+/* ---------- Extract frames from a video ---------- */
+// Each frame is drawn to a canvas and encoded as a JPEG File, then follows the same path as photos (addFiles → align → slice → export).
 const vdlg = $('#vdlg'), vid = $('#vid');
 let vFile = null, vURL = '', vBusy = false, vAbort = false;
 const isVideo = (f) => /^video\//.test(f.type) || /\.(mp4|m4v|mov|webm|mkv|ogv)$/i.test(f.name);
@@ -448,16 +449,16 @@ const vNum = (id, lo, hi) => Math.min(hi, Math.max(lo, +$('#' + id).value || 0))
 const vRange = () => { const d = vid.duration || 0; return { d, s: vNum('vStart', 0, d), e: vNum('vEnd', 0, d), n: Math.round(vNum('vCount', 2, MAX_FRAMES)) }; };
 function vUpdate() {
   const { s, e, n } = vRange();
-  $('#vStep').textContent = e > s ? `每 ${((e - s) / (n - 1)).toFixed(2)} 秒一张` : '终点要晚于起点';
+  $('#vStep').textContent = e > s ? `one every ${((e - s) / (n - 1)).toFixed(2)} s` : 'End must be after start';
   $('#vGo').disabled = vBusy || !(e > s);
   ['vStart', 'vEnd', 'vCount', 'vSetStart', 'vSetEnd', 'vReplace'].forEach((id) => { $('#' + id).disabled = vBusy; });
-  $('#vCancel').textContent = vBusy ? '停止' : '取消';
+  $('#vCancel').textContent = vBusy ? 'Stop' : 'Cancel';
 }
 function openVideo(file) {
   if (vBusy) return;
   if (vURL) URL.revokeObjectURL(vURL);
   vFile = file; vURL = URL.createObjectURL(file); vid.src = vURL;
-  $('#vInfo').textContent = file.name; $('#vMsg').textContent = '读取视频中…'; $('#vStep').textContent = ''; $('#vGo').disabled = true;
+  $('#vInfo').textContent = file.name; $('#vMsg').textContent = 'Loading video…'; $('#vStep').textContent = ''; $('#vGo').disabled = true;
   if (!vdlg.open) { try { vdlg.showModal(); } catch (e) { vdlg.setAttribute('open', ''); } }
 }
 function closeVideo() {
@@ -468,7 +469,7 @@ function closeVideo() {
 }
 vid.addEventListener('loadedmetadata', () => {
   const d = vid.duration;
-  if (!Number.isFinite(d) || d <= 0) { $('#vMsg').textContent = '读不到视频时长，换成 MP4 或 WebM 试试'; return; }
+  if (!Number.isFinite(d) || d <= 0) { $('#vMsg').textContent = 'Could not read the video duration. Try MP4 or WebM.'; return; }
   $('#vStart').value = 0; $('#vEnd').value = +d.toFixed(2); $('#vStart').max = $('#vEnd').max = d.toFixed(2);
   $('#vCount').value = 24;
   $('#vInfo').textContent = `${vFile.name} · ${vid.videoWidth}×${vid.videoHeight} · ${fmtT(d)}`;
@@ -476,7 +477,7 @@ vid.addEventListener('loadedmetadata', () => {
 });
 vid.addEventListener('error', () => {
   if (!vFile) return;
-  $('#vMsg').textContent = '浏览器解不了这个视频（常见于 HEVC/H.265 编码的 MOV），请先转成 H.264 的 MP4';
+  $('#vMsg').textContent = 'This browser cannot decode the video (common with HEVC/H.265 MOV files). Convert it to H.264 MP4 first.';
   $('#vGo').disabled = true;
 });
 ['vStart', 'vEnd', 'vCount'].forEach((id) => $('#' + id).addEventListener('input', vUpdate));
@@ -489,7 +490,7 @@ $('#vfile').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''
 function seekTo(t) {
   return new Promise((res, rej) => {
     const done = () => { clearTimeout(to); vid.removeEventListener('seeked', done); res(); };
-    const to = setTimeout(() => { vid.removeEventListener('seeked', done); rej(new Error('跳转超时')); }, 10000);
+    const to = setTimeout(() => { vid.removeEventListener('seeked', done); rej(new Error('seek timed out')); }, 10000);
     vid.addEventListener('seeked', done);
     vid.currentTime = t;
   });
@@ -505,27 +506,27 @@ $('#vGo').onclick = async () => {
   let err = null;
   try {
     for (let i = 0; i < n && !vAbort; i++) {
-      // 最后一张别跳到正好结尾：有的浏览器在 duration 处拿不到画面
+      // Don’t seek to exactly the end: some browsers return no image at `duration`
       const t = Math.max(0, Math.min(s + ((e - s) * i) / (n - 1), d - 0.04));
-      $('#vMsg').textContent = `截取中 ${i + 1}/${n}（${fmtT(t)}）…`;
+      $('#vMsg').textContent = `Extracting ${i + 1}/${n} (${fmtT(t)})…`;
       await seekTo(t);
       g.drawImage(vid, 0, 0, W, H);
       const blob = await new Promise((r) => cv.toBlob(r, 'image/jpeg', 0.95));
-      if (!blob) throw new Error('JPEG 编码失败');
+      if (!blob) throw new Error('JPEG encoding failed');
       out.push(new File([blob], `${stem}_${String(i + 1).padStart(3, '0')}_${t.toFixed(2)}s.jpg`, { type: 'image/jpeg', lastModified: t0 + Math.round(t * 1000) }));
     }
   } catch (x) { err = x; }
   vBusy = false; vid.controls = true; vUpdate();
-  if (err) { $('#vMsg').textContent = '截取失败：' + (err.message || err); return; }
-  if (vAbort) { $('#vMsg').textContent = `已停止（截了 ${out.length} 张，未添加）`; return; }
+  if (err) { $('#vMsg').textContent = 'Extraction failed: ' + (err.message || err); return; }
+  if (vAbort) { $('#vMsg').textContent = `Stopped (${out.length} frames extracted, none added)`; return; }
   const replace = $('#vReplace').checked;
   closeVideo();
   if (replace) { frames = []; refFrame = null; }
   await addFiles(out);
-  status(`已从视频截取 ${out.length} 帧`);
+  status(`Extracted ${out.length} frames from the video`);
 };
 
-/* ---------- 导出：逐张解码原图，整数权重累加 ---------- */
+/* ---------- Export: decode each original, accumulate integer weights ---------- */
 $('#export').onclick = async () => {
   if (busy || !frames.length || !active().length) return;
   busy = true; const btn = $('#export'); btn.disabled = true;
@@ -533,9 +534,9 @@ $('#export').onclick = async () => {
     const lim = +$('#exSize').value, sc = lim ? Math.min(1, lim / Math.max(W0, H0)) : 1;
     const EW = Math.round(W0 * sc), EH = Math.round(H0 * sc), { x0, y0, x1, y1 } = crop;
     const ow = Math.round((x1 - x0) * EW), oh = Math.round((y1 - y0) * EH), n = ow * oh;
-    status(`计算切片 ${ow}×${oh}…`); await tick();
+    status(`Computing slices ${ow}×${oh}…`); await tick();
     const L = buildLabels(ow, oh, labelConfig(ow, oh, maskAt(ow, oh)));
-    const ph = Math.round(shownPhase()); // 导出当前播放到的那一步
+    const ph = Math.round(shownPhase()); // export the step playback is currently on
     if (ph) { const R = remap(ph); for (let p = 0; p < n; p++) { L.A[p] = R.lo[L.A[p]]; L.B[p] = R.lo[L.B[p]]; } }
     const WA = new Uint8Array(n), WB = new Uint8Array(n);
     for (let p = 0; p < n; p++) {
@@ -550,7 +551,7 @@ $('#export').onclick = async () => {
     const cx = cv.getContext('2d', { willReadFrequently: true });
     let done = 0;
     for (const fi of used) {
-      status(`合成中 ${++done}/${used.size}…`); await tick();
+      status(`Compositing ${++done}/${used.size}…`); await tick();
       const f = frames[fi], src = f.demo || (await createImageBitmap(f.file));
       cx.clearRect(0, 0, ow, oh);
       cx.drawImage(src, -(x0 + f.s.x) * EW, -(y0 + f.s.y) * EH, EW, EH);
@@ -573,14 +574,14 @@ $('#export').onclick = async () => {
     const blob = await new Promise((r) => cv.toBlob(r, ext === 'png' ? 'image/png' : 'image/jpeg', 0.93));
     await deliver(blob, `timeslice-${st.mode}-${ow}x${oh}.${ext}`);
   } catch (err) {
-    status('导出失败：' + ((err && err.message) || err) + '（图太大时试试长边 4096）');
+    status('Export failed: ' + ((err && err.message) || err) + ' (for very large images, try long edge 4096)');
   }
   busy = false; btn.disabled = false;
 };
-/* ---------- 导出 GIF：按播放的每一步合成，逐帧量化编码 ---------- */
+/* ---------- GIF export: composite every playback step, quantize and encode per frame ---------- */
 $('#gifExport').onclick = async () => {
   if (busy || !LBL) return;
-  if (active().length < 2) { status('至少要两张参与的照片才能做动图'); return; }
+  if (active().length < 2) { status('A GIF needs at least two active photos'); return; }
   busy = true;
   const btn = $('#gifExport'), was = playing;
   btn.disabled = true; setPlaying(false);
@@ -594,35 +595,35 @@ $('#gifExport').onclick = async () => {
     gctx.imageSmoothingQuality = 'high';
     const gif = new GifWriter(gw, gh), img = fctx.createImageData(OW, OH), dither = $('#gifDither').checked;
     for (let i = 0; i < total; i++) {
-      status(`生成动图 ${i + 1}/${total}…`); await tick();
+      status(`Rendering GIF ${i + 1}/${total}…`); await tick();
       fctx.putImageData(composeTo(img, LBL, remap(i / sub)), 0, 0);
       gctx.drawImage(full, 0, 0, gw, gh);
       gif.addFrame(gctx.getImageData(0, 0, gw, gh).data, delay, dither);
     }
     const blob = new Blob(gif.end(), { type: 'image/gif' });
     await deliver(blob, `timeslice-${st.mode}-${gw}x${gh}.gif`);
-    status(`已导出 GIF · ${gw}×${gh} · ${total} 帧 · ${(blob.size / 1048576).toFixed(1)} MB`);
+    status(`Exported GIF · ${gw}×${gh} · ${total} frames · ${(blob.size / 1048576).toFixed(1)} MB`);
   } catch (err) {
-    status('动图导出失败：' + ((err && err.message) || err));
+    status('GIF export failed: ' + ((err && err.message) || err));
   }
   busy = false; btn.disabled = false;
   if (was) setPlaying(true);
 };
-// 在 claude.ai 的 artifact 里用平台的下载能力；在 GitHub Pages / 本地直接用 <a download>
+// In a claude.ai artifact use the platform download capability; on GitHub Pages / locally use a plain <a download>
 const claudeDownloads = window.claude && window.claude.use ? Promise.resolve(window.claude.use('downloads')).catch(() => null) : Promise.resolve(null);
 async function deliver(blob, name) {
   const dl = await claudeDownloads;
   if (dl) {
-    try { await dl.save({ filename: name, data: blob }); status('已导出 ' + name); return; }
-    catch (e) { if (e && e.code === 'declined') { status('已取消保存'); return; } }
+    try { await dl.save({ filename: name, data: blob }); status('Exported ' + name); return; }
+    catch (e) { if (e && e.code === 'declined') { status('Save cancelled'); return; } }
   }
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a'); a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
-  status('已导出 ' + name);
+  status('Exported ' + name);
   if (dl !== null || window.top !== window) { $('#dlgImg').src = url; try { $('#dlg').showModal(); } catch (e) { /* ignore */ } }
 }
 
-/* ---------- 示例 ---------- */
+/* ---------- Demo ---------- */
 function loadDemo() {
   W0 = 1200; H0 = 900; sizePreview(); isDemo = true; $('#demoNote').hidden = false;
   const scene = makeDemoScene(W0, H0, 12);
