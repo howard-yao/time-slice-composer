@@ -12,7 +12,7 @@
 
 毕竟，"什么时候拍最好"这种难题，最好的解法就是我全都要✊。也送给和我一样懒得学 Photoshop 的人……
 
-在线使用：https://howard-yao.github.io/time-slice-composer/
+在线使用：https://howard-yao.github.io/time-slice-composer/?lang=zh
 
 欢迎提出优化意见
 

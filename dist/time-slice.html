@@ -28,9 +28,15 @@ button,select,input{font:inherit;color:inherit}
 main{display:grid;grid-template-columns:minmax(0,1fr) 320px;min-height:0}
 
 /* preview */
-.stage{display:grid;grid-template-rows:minmax(0,1fr) auto;place-items:center;padding:20px 24px 14px;min-height:0;overflow:hidden}
-.wrap{position:relative;display:inline-block;line-height:0}
+.stage{position:relative;display:grid;grid-template-rows:minmax(0,1fr) auto;place-items:center;padding:20px 24px 14px;min-height:0;overflow:hidden}
+.wrap{position:relative;display:inline-block;line-height:0;transform-origin:0 0}
+.zoombar{position:absolute;top:10px;right:12px;z-index:2;display:flex;gap:2px;padding:2px;background:var(--bg);border:1px solid var(--line);border-radius:6px}
+.zoombar .btn{height:24px;min-width:26px;padding:0 6px;border:0;background:transparent;color:var(--soft);font-variant-numeric:tabular-nums}
+.zoombar .btn:hover{background:var(--raise)}
+#zoomFit{min-width:48px}
+.stage.pan,.stage.pan #ov{cursor:grab}.stage.panning,.stage.panning #ov{cursor:grabbing}
 #view{display:block;max-width:100%;max-height:calc(100vh - 124px);border-radius:2px;background:#1b1c1f}
+#hi{position:absolute;display:none;pointer-events:none}
 #ov{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
 #empty{width:min(620px,85%);padding:120px 20px;text-align:center;color:var(--mute);border:1px dashed #3a3d43;border-radius:6px}
 .foot{justify-self:stretch;display:flex;justify-content:space-between;gap:16px;margin:12px 0 0;font-size:12px;color:var(--mute)}
@@ -127,7 +133,8 @@ dialog img{display:block;max-width:86vw;max-height:72vh;margin-top:8px}
 </header>
 <main>
 <div class="stage">
-  <div class="wrap" id="wrap"><canvas id="view" width="4" height="3"></canvas><canvas id="ov" width="4" height="3"></canvas></div>
+  <div class="zoombar" id="zoombar"><button class="btn sm" id="zoomOut" aria-label="Zoom out" title="Zoom out">−</button><button class="btn sm" id="zoomFit" title="Fit to window (double-click the empty area, or press 0)">100%</button><button class="btn sm" id="zoomIn" aria-label="Zoom in" title="Zoom in">+</button></div>
+  <div class="wrap" id="wrap"><canvas id="view" width="4" height="3"></canvas><canvas id="hi"></canvas><canvas id="ov" width="4" height="3"></canvas></div>
   <div id="empty" hidden>Drop photos or a video here</div>
   <p class="foot"><span id="status" aria-live="polite"></span><span class="note" id="demoNote">Demo: Taipei time-lapse by <a href="https://www.pexels.com/video/day-to-night-time-lapse-of-taipei-6528707/" target="_blank" rel="noopener">Timo Volz</a> on Pexels. Drop in your own photos to replace it.</span></p>
 </div>
@@ -425,6 +432,7 @@ const PATTERNS = {
  *   rows, cols, order, seed   grid parameters
  *   edge     'clamp' | 'repeat' | 'mirror'  what to do outside the projected plane
  *   Hi       3×3 matrix pixel → pattern space (default = fills the image)
+ *   ar       aspect ratio of the whole output (default w / h; set it when labelling a sub-region)
  *   M        mask (Uint8, 0..255), may be null
  *   base     photo index used inside the mask
  * @returns {{A:Uint8Array,B:Uint8Array,WB:Uint8Array,M:Uint8Array|null,base:number}}
@@ -490,7 +498,7 @@ function buildLabels(w, h, c) {
     }
   } else {
     const N = Math.max(1, c.n | 0), f = c.feather || 0;
-    const tf = (PATTERNS[c.mode] || PATTERNS.rect)(c, w / h);
+    const tf = (PATTERNS[c.mode] || PATTERNS.rect)(c, c.ar || w / h);
     const lut = new Uint8Array(N);
     for (let k = 0; k < N; k++) lut[k] = pick(k, N);
     const wrap = (d) => (d > 0.5 ? d - 1 : d < -0.5 ? d + 1 : d); // wedges wrap from 1 back to 0
@@ -1170,6 +1178,8 @@ const ZH = {
   'If the download didn’t start, right-click the image to save it.': '如果没有开始下载，右键点击图片另存为。',
   'Exported image': '导出的图片',
   'Close': '关闭',
+  'Zoom in': '放大', 'Zoom out': '缩小',
+  'Fit to window (double-click the empty area, or press 0)': '适应窗口（双击空白处，或按 0）',
   // Photos
   'Photos': '照片', 'Add photos': '添加照片', 'Add video': '添加视频', 'Demo': '演示', 'Clear': '清空',
   'Sort': '排序', 'Name': '名称', 'Date': '日期', 'Reverse': '倒序',
@@ -1244,7 +1254,11 @@ const ZH = {
 
 const LANG_KEY = 'time-slice-lang';
 let lang = 'en';
-try { lang = localStorage.getItem(LANG_KEY) || (/^zh/i.test(navigator.language) ? 'zh' : 'en'); } catch (e) { /* ignore */ }
+// ?lang=zh / ?lang=en in the URL wins (and is remembered), then the saved choice, then the browser language
+const urlLang = new URLSearchParams(location.search).get('lang');
+lang = /^zh/i.test(navigator.language) ? 'zh' : 'en';
+try { lang = localStorage.getItem(LANG_KEY) || lang; } catch (e) { /* ignore */ }
+if (urlLang === 'zh' || urlLang === 'en') { lang = urlLang; try { localStorage.setItem(LANG_KEY, lang); } catch (e) { /* ignore */ } }
 
 const getLang = () => lang;
 
@@ -1325,6 +1339,7 @@ function sizePreview() {
   const k = Math.min(1, PREV_MAX / Math.max(W0, H0));
   PW = Math.round(W0 * k); PH = Math.round(H0 * k);
   maskC.width = PW; maskC.height = PH; maskEmpty = true; undo = [];
+  dropFull(); setZoom(1);
 }
 function makeFrame(name, src, extra) {
   const prev = document.createElement('canvas');
@@ -1426,10 +1441,13 @@ function computeCrop() {
   if (c.x1 - c.x0 < 0.3 || c.y1 - c.y0 < 0.3) { status(t('Alignment looks off. Try a simpler Align mode.')); c = { x0: 0, y0: 0, x1: 1, y1: 1 }; }
   crop = c;
 }
-/** Draws a frame (source drawn at sw×sh, frame coords) into ctx (ow×oh, the crop of reference space) through its warp W */
-function drawWarped(ctx, src, sw, sh, W, ow, oh) {
+/**
+ * Draws a frame (source drawn at sw×sh, frame coords) into ctx (ow×oh, the crop of reference space) through its warp W.
+ * C (optional) maps output px → reference coords; the default covers the whole crop.
+ */
+function drawWarped(ctx, src, sw, sh, W, ow, oh, C) {
   const { x0, y0, x1, y1 } = crop;
-  const C = [(x1 - x0) / ow, 0, x0, 0, (y1 - y0) / oh, y0, 0, 0, 1];
+  C = C || [(x1 - x0) / ow, 0, x0, 0, (y1 - y0) / oh, y0, 0, 0, 1];
   const A0 = mul3(mul3([sw, 0, 0, 0, sh, 0, 0, 0, 1], W), C), A = A0.map((v) => v / A0[8]); // output px → source px
   ctx.clearRect(0, 0, ow, oh);
   if (Math.abs(A[6]) < 1e-12 && Math.abs(A[7]) < 1e-12) {
@@ -1460,7 +1478,7 @@ function rebuildAligned() {
 }
 function relayout() {
   const has = frames.length > 0;
-  $('#empty').hidden = has; $('#wrap').hidden = !has;
+  $('#empty').hidden = has; $('#wrap').hidden = $('#zoombar').hidden = !has;
   if (has) { computeCrop(); rebuildAligned(); } else aligned = [];
   listFrames(); render();
 }
@@ -1473,11 +1491,11 @@ function labelConfig(w, h, M) {
   const act = active();
   return { ...st, act, Hi: invert3(forwardH(w, h)), M, base: baseIdx(act) };
 }
-function maskAt(w, h) {
+function maskAt(w, h, r = { x0: 0, y0: 0, x1: 1, y1: 1 }) {
   if (maskEmpty) return null;
   const c = document.createElement('canvas'); c.width = w; c.height = h;
-  const x = c.getContext('2d', { willReadFrequently: true }), { x0, y0, x1, y1 } = crop;
-  x.drawImage(maskC, x0 * PW, y0 * PH, (x1 - x0) * PW, (y1 - y0) * PH, 0, 0, w, h);
+  const x = c.getContext('2d', { willReadFrequently: true }), { x0, y0, x1, y1 } = crop, cw = (x1 - x0) * PW, ch = (y1 - y0) * PH;
+  x.drawImage(maskC, x0 * PW + r.x0 * cw, y0 * PH + r.y0 * ch, (r.x1 - r.x0) * cw, (r.y1 - r.y0) * ch, 0, 0, w, h);
   const d = x.getImageData(0, 0, w, h).data, M = new Uint8Array(w * h);
   for (let i = 0; i < M.length; i++) M[i] = d[i * 4 + 3];
   return M;
@@ -1489,12 +1507,13 @@ const schedule = () => { if (!rq) rq = requestAnimationFrame(() => { rq = 0; ren
 let LBL = null; // slice labels for the preview (rebuilt only when settings change; playback only re-composites)
 function render() {
   persist();
-  if (st.tool === 'points' && frames.length) { showPointsFrame(); return; }
+  if (st.tool === 'points' && frames.length) { hideSharp(); showPointsFrame(); return; }
   if (view.width !== OW || view.height !== OH) { view.width = ov.width = OW; view.height = ov.height = OH; }
   if (!frames.length || !aligned.length || !active().length) { LBL = null; vctx.clearRect(0, 0, view.width, view.height); drawOverlay(); return; }
   LBL = buildLabels(OW, OH, labelConfig(OW, OH, maskAt(OW, OH)));
   paint();
   drawOverlay();
+  hideSharp(); queueSharp();
 }
 
 /* ---------- Playback: shift every slice’s photo along the timeline ---------- */
@@ -1517,16 +1536,16 @@ function remap(phase) {
   act.forEach((fi, j) => { lo[fi] = act[cyclePos(j, dir * s, m, loop)]; hi[fi] = act[cyclePos(j, dir * (s + 1), m, loop)]; });
   return { lo, hi, fr: Math.round((phase - s) * 255) };
 }
-function composeTo(img, L, R) {
-  const o = img.data, bs = aligned[L.base], { lo, hi, fr } = R, fa = 255 - fr;
-  for (let p = 0, q = 0, n = OW * OH; p < n; p++, q += 4) {
+function composeTo(img, L, R, bufs = aligned) {
+  const o = img.data, bs = bufs[L.base], { lo, hi, fr } = R, fa = 255 - fr;
+  for (let p = 0, q = 0, n = img.width * img.height; p < n; p++, q += 4) {
     const wb = L.WB[p];
-    let c = aligned[lo[L.A[p]]], r = c[q], g = c[q + 1], b = c[q + 2];
-    if (fr) { c = aligned[hi[L.A[p]]]; r = (r * fa + c[q] * fr) / 255; g = (g * fa + c[q + 1] * fr) / 255; b = (b * fa + c[q + 2] * fr) / 255; }
+    let c = bufs[lo[L.A[p]]], r = c[q], g = c[q + 1], b = c[q + 2];
+    if (fr) { c = bufs[hi[L.A[p]]]; r = (r * fa + c[q] * fr) / 255; g = (g * fa + c[q + 1] * fr) / 255; b = (b * fa + c[q + 2] * fr) / 255; }
     if (wb) {
       const wa = 255 - wb;
-      let d = aligned[lo[L.B[p]]], r2 = d[q], g2 = d[q + 1], b2 = d[q + 2];
-      if (fr) { d = aligned[hi[L.B[p]]]; r2 = (r2 * fa + d[q] * fr) / 255; g2 = (g2 * fa + d[q + 1] * fr) / 255; b2 = (b2 * fa + d[q + 2] * fr) / 255; }
+      let d = bufs[lo[L.B[p]]], r2 = d[q], g2 = d[q + 1], b2 = d[q + 2];
+      if (fr) { d = bufs[hi[L.B[p]]]; r2 = (r2 * fa + d[q] * fr) / 255; g2 = (g2 * fa + d[q + 1] * fr) / 255; b2 = (b2 * fa + d[q + 2] * fr) / 255; }
       r = (r * wa + r2 * wb) / 255; g = (g * wa + g2 * wb) / 255; b = (b * wa + b2 * wb) / 255;
     }
     if (L.M && L.M[p]) { const k = L.M[p] / 255; r += (bs[q] - r) * k; g += (bs[q + 1] - g) * k; b += (bs[q + 2] - b) * k; }
@@ -1536,6 +1555,7 @@ function composeTo(img, L, R) {
 }
 function paint() {
   if (!LBL || st.tool === 'points') return;
+  if (playing) hideSharp();
   lastShown = shownPhase();
   vctx.putImageData(composeTo(vctx.createImageData(OW, OH), LBL, remap(lastShown)), 0, 0);
 }
@@ -1552,6 +1572,7 @@ function setPlaying(on) {
   lastT = 0; cancelAnimationFrame(animRaf);
   if (playing) animRaf = requestAnimationFrame(animStep);
   else if (on) status(t('Playback needs at least two active photos'));
+  if (!playing) queueSharp();
   $('#play').textContent = t(playing ? 'Pause' : 'Play');
   $('#play').setAttribute('aria-pressed', String(playing));
 }
@@ -1681,6 +1702,130 @@ ov.addEventListener('contextmenu', (e) => { if (st.tool === 'points') e.preventD
 ov.addEventListener('pointerup', endDrag);
 ov.addEventListener('pointercancel', endDrag);
 ov.addEventListener('pointerleave', () => { hover = null; if (!drag) drawOverlay(); });
+/* ---------- Zoom & pan: wheel zooms at the cursor; sideways swipe, Space-drag or middle-drag pans ---------- */
+const stageEl = $('.stage'), wrapEl = $('#wrap');
+let zoom = 1, panX = 0, panY = 0, spaceDown = false, pan = null;
+function applyZoom() {
+  // keep the zoomed image covering its fitted box, so it can't be dragged off screen
+  const w = wrapEl.offsetWidth, h = wrapEl.offsetHeight;
+  panX = Math.min(0, Math.max(w - w * zoom, panX)); panY = Math.min(0, Math.max(h - h * zoom, panY));
+  wrapEl.style.transform = zoom === 1 ? '' : `translate(${panX}px,${panY}px) scale(${zoom})`;
+  $('#zoomFit').textContent = `${Math.round(zoom * 100)}%`;
+  $('#zoomOut').disabled = zoom <= 1; $('#zoomIn').disabled = zoom >= 8;
+  drawOverlay(); // line widths follow the on-screen scale
+  queueSharp();
+}
+// cx, cy: the screen point that stays put (default: centre of the image box)
+function setZoom(z, cx, cy) {
+  const r = wrapEl.getBoundingClientRect(), nz = Math.min(8, Math.max(1, z));
+  if (cx === undefined) { cx = r.left + r.width / 2; cy = r.top + r.height / 2; }
+  const ox = r.left - panX, oy = r.top - panY; // untransformed top-left
+  const u = (cx - r.left) / zoom, v = (cy - r.top) / zoom; // point under the cursor, in unzoomed px
+  panX = cx - ox - u * nz; panY = cy - oy - v * nz; zoom = nz;
+  if (zoom === 1) panX = panY = 0;
+  applyZoom();
+}
+stageEl.addEventListener('wheel', (e) => {
+  if (!frames.length) return;
+  e.preventDefault();
+  const px = e.deltaMode === 1 ? 16 : 1;
+  // sideways swipe (trackpad) or Shift+wheel pans left/right; up/down and pinch zoom at the cursor
+  const dx = e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX;
+  if (!e.ctrlKey && (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY))) { panX -= dx * px; applyZoom(); return; }
+  setZoom(zoom * Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015)), e.clientX, e.clientY);
+}, { passive: false });
+stageEl.addEventListener('pointerdown', (e) => {
+  if (!(e.button === 1 || (e.button === 0 && spaceDown)) || zoom === 1) return;
+  e.preventDefault(); e.stopPropagation(); // don't let the tool under the cursor act
+  pan = { x: e.clientX - panX, y: e.clientY - panY };
+  stageEl.setPointerCapture(e.pointerId); stageEl.classList.add('panning');
+}, true);
+stageEl.addEventListener('pointermove', (e) => { if (pan) { panX = e.clientX - pan.x; panY = e.clientY - pan.y; applyZoom(); } });
+const endPan = () => { pan = null; stageEl.classList.remove('panning'); };
+stageEl.addEventListener('pointerup', endPan);
+stageEl.addEventListener('pointercancel', endPan);
+stageEl.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); }); // no autoscroll
+stageEl.addEventListener('dblclick', (e) => { if (e.target === stageEl) setZoom(1); });
+$('#zoomIn').onclick = () => setZoom(zoom * 1.5);
+$('#zoomOut').onclick = () => setZoom(zoom / 1.5);
+$('#zoomFit').onclick = () => setZoom(1);
+const typing = () => /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName);
+document.addEventListener('keydown', (e) => {
+  if (typing() || !frames.length) return;
+  if (e.code === 'Space') { e.preventDefault(); if (!spaceDown) { spaceDown = true; stageEl.classList.add('pan'); } }
+  else if (e.key === '0' && !e.ctrlKey && !e.metaKey) setZoom(1);
+  else if ((e.key === '+' || e.key === '=') && !e.ctrlKey && !e.metaKey) setZoom(zoom * 1.5);
+  else if (e.key === '-' && !e.ctrlKey && !e.metaKey) setZoom(zoom / 1.5);
+});
+document.addEventListener('keyup', (e) => { if (e.code === 'Space') { spaceDown = false; stageEl.classList.remove('pan'); } });
+window.addEventListener('resize', () => applyZoom());
+
+/* ---------- Sharp zoom: once zoom / pan settles, re-composite the visible part from the full-size photos ---------- */
+const hiC = $('#hi'), hctx = hiC.getContext('2d');
+let sharpTimer = 0, sharpTok = 0;
+// Decoded originals of added photos, least recently used first, capped by total pixels
+const fullCache = new Map(), FULL_BUDGET = 120e6;
+let fullPx = 0;
+async function fullImage(f) {
+  if (f.demo) return f.demo;
+  let b = fullCache.get(f.uid);
+  if (b) { fullCache.delete(f.uid); fullCache.set(f.uid, b); return b; }
+  b = await createImageBitmap(f.file);
+  fullCache.set(f.uid, b); fullPx += b.width * b.height;
+  for (const [k, v] of fullCache) {
+    if (fullPx <= FULL_BUDGET || k === f.uid) break;
+    fullCache.delete(k); fullPx -= v.width * v.height; v.close();
+  }
+  return b;
+}
+function dropFull() { for (const b of fullCache.values()) b.close(); fullCache.clear(); fullPx = 0; }
+function hideSharp() { sharpTok++; clearTimeout(sharpTimer); hiC.style.display = 'none'; }
+function queueSharp() {
+  clearTimeout(sharpTimer);
+  if (zoom < 1.05) { hideSharp(); return; }
+  sharpTimer = setTimeout(renderSharp, 180);
+}
+async function renderSharp() {
+  if (zoom < 1.05 || !LBL || playing || busy || st.tool === 'points' || !frames.length) { hideSharp(); return; }
+  const tok = ++sharpTok;
+  // visible part of the image, as fractions of the output
+  const r = wrapEl.getBoundingClientRect(), s = stageEl.getBoundingClientRect();
+  const sx0 = Math.max(r.left, s.left), sy0 = Math.max(r.top, s.top), sx1 = Math.min(r.right, s.right), sy1 = Math.min(r.bottom, s.bottom);
+  if (sx1 - sx0 < 2 || sy1 - sy0 < 2) return;
+  const { x0, y0, x1, y1 } = crop, FW = (x1 - x0) * W0, FH = (y1 - y0) * H0; // the output at full size
+  // render at screen resolution, but never beyond the photos' own resolution
+  const k = Math.min(1, ((sx1 - sx0) * (window.devicePixelRatio || 1)) / (((sx1 - sx0) / r.width) * FW));
+  const SW = Math.round(FW * k), SH = Math.round(FH * k);
+  if (SW <= OW * 1.1) { hideSharp(); return; } // no sharper than the preview
+  const rx0 = Math.max(0, Math.floor(((sx0 - r.left) / r.width) * SW)), rx1 = Math.min(SW, Math.ceil(((sx1 - r.left) / r.width) * SW));
+  const ry0 = Math.max(0, Math.floor(((sy0 - r.top) / r.height) * SH)), ry1 = Math.min(SH, Math.ceil(((sy1 - r.top) / r.height) * SH));
+  const rw = rx1 - rx0, rh = ry1 - ry0;
+  // slice labels for just this window of the full output
+  const act = active(), Hi = mul3(invert3(forwardH(SW, SH)), [1, 0, rx0, 0, 1, ry0, 0, 0, 1]);
+  const L = buildLabels(rw, rh, { ...st, act, Hi, ar: OW / OH, M: maskAt(rw, rh, { x0: rx0 / SW, y0: ry0 / SH, x1: rx1 / SW, y1: ry1 / SH }), base: baseIdx(act) });
+  const R = remap(shownPhase()), seen = new Uint8Array(256), used = new Set();
+  for (let p = 0; p < rw * rh; p++) { seen[L.A[p]] = 1; seen[L.B[p]] = 1; }
+  seen.forEach((v, i) => { if (v) { used.add(R.lo[i]); if (R.fr) used.add(R.hi[i]); } });
+  if (L.M) used.add(L.base);
+  // each photo, warped into this window
+  const C = [(x1 - x0) / SW, 0, x0 + (rx0 * (x1 - x0)) / SW, 0, (y1 - y0) / SH, y0 + (ry0 * (y1 - y0)) / SH, 0, 0, 1];
+  const cv = document.createElement('canvas'); cv.width = rw; cv.height = rh;
+  const cx = cv.getContext('2d', { willReadFrequently: true }), bufs = [];
+  for (const fi of used) {
+    const f = frames[fi];
+    let src;
+    try { src = await fullImage(f); } catch (e) { return; }
+    if (tok !== sharpTok) return;
+    drawWarped(cx, src, W0, H0, f.W, rw, rh, C);
+    bufs[fi] = cx.getImageData(0, 0, rw, rh).data;
+    await tick(); if (tok !== sharpTok) return;
+  }
+  const img = composeTo(new ImageData(rw, rh), L, R, bufs);
+  hiC.width = rw; hiC.height = rh; hctx.putImageData(img, 0, 0);
+  const ww = wrapEl.offsetWidth, wh = wrapEl.offsetHeight; // the layer sits in the unzoomed box; the zoom transform scales it
+  Object.assign(hiC.style, { display: 'block', left: `${(rx0 / SW) * ww}px`, top: `${(ry0 / SH) * wh}px`, width: `${(rw / SW) * ww}px`, height: `${(rh / SH) * wh}px` });
+}
+
 $('#undo').onclick = () => { const u = undo.pop(); if (!u) return; mctx.putImageData(u.d, 0, 0); maskEmpty = u.e; schedule(); };
 $('#clearMask').onclick = () => { if (!maskEmpty) pushUndo(); mctx.clearRect(0, 0, PW, PH); maskEmpty = true; schedule(); };
 document.addEventListener('keydown', (e) => {
@@ -1979,7 +2124,7 @@ $$('[data-sort]').forEach((b) => {
 });
 $('#file').onchange = (e) => { addFiles(e.target.files); e.target.value = ''; };
 $('#demo').onclick = () => loadDemo();
-$('#clear').onclick = () => { demoTok++; setPlaying(false); animPhase = 0; frames = []; refFrame = null; isDemo = false; maskEmpty = true; $('#demoNote').hidden = true; status(''); relayout(); };
+$('#clear').onclick = () => { demoTok++; dropFull(); setPlaying(false); animPhase = 0; frames = []; refFrame = null; isDemo = false; maskEmpty = true; $('#demoNote').hidden = true; status(''); relayout(); };
 let dragDepth = 0;
 document.addEventListener('dragenter', (e) => { e.preventDefault(); dragDepth++; document.body.classList.add('drag'); });
 document.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('drag'); } });

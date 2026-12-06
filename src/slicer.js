@@ -57,6 +57,7 @@ const PATTERNS = {
  *   rows, cols, order, seed   grid parameters
  *   edge     'clamp' | 'repeat' | 'mirror'  what to do outside the projected plane
  *   Hi       3×3 matrix pixel → pattern space (default = fills the image)
+ *   ar       aspect ratio of the whole output (default w / h; set it when labelling a sub-region)
  *   M        mask (Uint8, 0..255), may be null
  *   base     photo index used inside the mask
  * @returns {{A:Uint8Array,B:Uint8Array,WB:Uint8Array,M:Uint8Array|null,base:number}}
@@ -122,7 +123,7 @@ export function buildLabels(w, h, c) {
     }
   } else {
     const N = Math.max(1, c.n | 0), f = c.feather || 0;
-    const tf = (PATTERNS[c.mode] || PATTERNS.rect)(c, w / h);
+    const tf = (PATTERNS[c.mode] || PATTERNS.rect)(c, c.ar || w / h);
     const lut = new Uint8Array(N);
     for (let k = 0; k < N; k++) lut[k] = pick(k, N);
     const wrap = (d) => (d > 0.5 ? d - 1 : d < -0.5 ? d + 1 : d); // wedges wrap from 1 back to 0

@@ -15,7 +15,8 @@
 </header>
 <main>
 <div class="stage">
-  <div class="wrap" id="wrap"><canvas id="view" width="4" height="3"></canvas><canvas id="ov" width="4" height="3"></canvas></div>
+  <div class="zoombar" id="zoombar"><button class="btn sm" id="zoomOut" aria-label="Zoom out" title="Zoom out">−</button><button class="btn sm" id="zoomFit" title="Fit to window (double-click the empty area, or press 0)">100%</button><button class="btn sm" id="zoomIn" aria-label="Zoom in" title="Zoom in">+</button></div>
+  <div class="wrap" id="wrap"><canvas id="view" width="4" height="3"></canvas><canvas id="hi"></canvas><canvas id="ov" width="4" height="3"></canvas></div>
   <div id="empty" hidden>Drop photos or a video here</div>
   <p class="foot"><span id="status" aria-live="polite"></span><span class="note" id="demoNote">Demo: Taipei time-lapse by <a href="https://www.pexels.com/video/day-to-night-time-lapse-of-taipei-6528707/" target="_blank" rel="noopener">Timo Volz</a> on Pexels. Drop in your own photos to replace it.</span></p>
 </div>

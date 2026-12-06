@@ -9,6 +9,8 @@ const ZH = {
   'If the download didn’t start, right-click the image to save it.': '如果没有开始下载，右键点击图片另存为。',
   'Exported image': '导出的图片',
   'Close': '关闭',
+  'Zoom in': '放大', 'Zoom out': '缩小',
+  'Fit to window (double-click the empty area, or press 0)': '适应窗口（双击空白处，或按 0）',
   // Photos
   'Photos': '照片', 'Add photos': '添加照片', 'Add video': '添加视频', 'Demo': '演示', 'Clear': '清空',
   'Sort': '排序', 'Name': '名称', 'Date': '日期', 'Reverse': '倒序',
@@ -83,7 +85,11 @@ const ZH = {
 
 const LANG_KEY = 'time-slice-lang';
 let lang = 'en';
-try { lang = localStorage.getItem(LANG_KEY) || (/^zh/i.test(navigator.language) ? 'zh' : 'en'); } catch (e) { /* ignore */ }
+// ?lang=zh / ?lang=en in the URL wins (and is remembered), then the saved choice, then the browser language
+const urlLang = new URLSearchParams(location.search).get('lang');
+lang = /^zh/i.test(navigator.language) ? 'zh' : 'en';
+try { lang = localStorage.getItem(LANG_KEY) || lang; } catch (e) { /* ignore */ }
+if (urlLang === 'zh' || urlLang === 'en') { lang = urlLang; try { localStorage.setItem(LANG_KEY, lang); } catch (e) { /* ignore */ } }
 
 export const getLang = () => lang;
 
