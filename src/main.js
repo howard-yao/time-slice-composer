@@ -5,6 +5,7 @@ import { mul3, eccPrep, eccAlign, warpPerspective, clipConvex, inscribedRect, tr
 import { buildLabels, cyclePos, cycleLength } from './slicer.js';
 import { GifWriter } from './gif.js';
 import { DEMO_W, DEMO_H, DEMO_FRAMES } from './demo-frames.js';
+import { t, getLang, setLang, applyLang } from './i18n.js';
 
 const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
 const PREV_MAX = 960, ALIGN_MAX = 480, MAX_FRAMES = 255, STORE = 'time-slice-v2';
@@ -52,8 +53,8 @@ async function addFiles(list) {
   if (isDemo || !frames.length) { demoTok++; frames = []; W0 = H0 = 0; isDemo = false; $('#demoNote').hidden = true; }
   let bad = 0;
   for (let i = 0; i < files.length; i++) {
-    if (frames.length >= MAX_FRAMES) { status(`At most ${MAX_FRAMES} photos; the rest were skipped`); break; }
-    status(`Loading ${i + 1}/${files.length}…`);
+    if (frames.length >= MAX_FRAMES) { status(t('At most {n} photos; the rest were skipped', { n: MAX_FRAMES })); break; }
+    status(t('Loading {i}/{n}…', { i: i + 1, n: files.length }));
     let bmp;
     try { bmp = await createImageBitmap(files[i]); } catch (e) { bad++; continue; }
     if (!W0) { W0 = bmp.width; H0 = bmp.height; sizePreview(); }
@@ -63,7 +64,7 @@ async function addFiles(list) {
     if (bmp.close) bmp.close();
     await tick();
   }
-  if (bad) status(`${bad} file(s) could not be decoded (HEIC? convert to JPEG)`);
+  if (bad) status(t('{n} file(s) could not be decoded (HEIC? convert to JPEG)', { n: bad }));
   frames.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   st.n = Math.min(64, Math.max(2, frames.length));
   syncInputs();
@@ -98,7 +99,7 @@ async function runAlign() {
   if (model === 'off' || frames.length < 2) frames.forEach((f) => { f.W = I3.slice(); });
   else if (model === 'pts' || model === 'ptsh') alignFromPoints(model === 'ptsh' ? 'homography' : 'similarity');
   else {
-    status('Aligning…');
+    status(t('Aligning…'));
     let M = I3.slice();
     frames[0].W = M;
     for (let i = 1; i < frames.length; i++) {
@@ -106,11 +107,11 @@ async function runAlign() {
       if (r.fell) fell++;
       M = mul3(r.H, M);
       frames[i].W = M;
-      status(`Aligning ${i}/${frames.length - 1}…`); await tick(); if (tok !== alignTok) return;
+      status(t('Aligning {i}/{n}…', { i, n: frames.length - 1 })); await tick(); if (tok !== alignTok) return;
     }
     const R = invert3(refFrame.W);
     frames.forEach((f) => { const W = mul3(f.W, R); f.W = W.map((v) => v / W[8]); });
-    status(fell ? `Aligned · ${fell} pair(s) kept shift only` : '');
+    status(fell ? t('Aligned · {n} pair(s) kept shift only', { n: fell }) : '');
   }
   relayout();
 }
@@ -135,7 +136,7 @@ function computeCrop() {
     }
     c = inscribedRect(poly) || { x0: 0, y0: 0, x1: 0, y1: 0 };
   }
-  if (c.x1 - c.x0 < 0.3 || c.y1 - c.y0 < 0.3) { status('Alignment looks off. Try a simpler Align mode.'); c = { x0: 0, y0: 0, x1: 1, y1: 1 }; }
+  if (c.x1 - c.x0 < 0.3 || c.y1 - c.y0 < 0.3) { status(t('Alignment looks off. Try a simpler Align mode.')); c = { x0: 0, y0: 0, x1: 1, y1: 1 }; }
   crop = c;
 }
 /** Draws a frame (source drawn at sw×sh, frame coords) into ctx (ow×oh, the crop of reference space) through its warp W */
@@ -263,14 +264,14 @@ function setPlaying(on) {
   playing = on && active().length > 1;
   lastT = 0; cancelAnimationFrame(animRaf);
   if (playing) animRaf = requestAnimationFrame(animStep);
-  else if (on) status('Playback needs at least two active photos');
-  $('#play').textContent = playing ? 'Pause' : 'Play';
+  else if (on) status(t('Playback needs at least two active photos'));
+  $('#play').textContent = t(playing ? 'Pause' : 'Play');
   $('#play').setAttribute('aria-pressed', String(playing));
 }
 function animInfo() {
   const m = active().length, P = animPeriod();
-  $('#animInfo').textContent = m > 1 ? `${P} steps · ${(P / st.animFps).toFixed(1)}s` : '';
-  $('#gifInfo').textContent = m > 1 ? `${P * gifSub()} frames` : '';
+  $('#animInfo').textContent = m > 1 ? t('{p} steps · {s}s', { p: P, s: (P / st.animFps).toFixed(1) }) : '';
+  $('#gifInfo').textContent = m > 1 ? t('{n} frames', { n: P * gifSub() }) : '';
 }
 $('#play').onclick = () => setPlaying(!playing);
 $('#animReset').onclick = () => { animPhase = 0; paint(); };
@@ -439,7 +440,7 @@ function alignFromPoints(model) {
     ids.forEach((id, k) => { f.pts.get(id).out = !r.inliers[k]; });
     f.W = W.map((v) => v / W[8]);
   }
-  if (st.tool !== 'points') status(points.length ? '' : 'No points yet: add some with the Points tool');
+  if (st.tool !== 'points') status(points.length ? '' : t('No points yet: add some with Reference points'));
 }
 function scheduleAlign() {
   clearTimeout(alignTimer);
@@ -447,7 +448,7 @@ function scheduleAlign() {
 }
 function ptInfo() {
   const f = frames[ptFrame];
-  $('#ptInfo').textContent = f ? `Frame ${ptFrame + 1}/${frames.length}${f === refFrame ? ' · ref' : ''} · ${points.length} pt${points.length === 1 ? '' : 's'}` : '';
+  $('#ptInfo').textContent = f ? t('Frame {i}/{n}', { i: ptFrame + 1, n: frames.length }) + (f === refFrame ? ' · ' + t('ref') : '') + ' · ' + t(points.length === 1 ? '{n} pt' : '{n} pts', { n: points.length }) : '';
 }
 function showPointsFrame() {
   ptFrame = Math.min(Math.max(0, ptFrame), frames.length - 1);
@@ -456,7 +457,7 @@ function showPointsFrame() {
   drawOverlay(); ptInfo();
   $('#ptRef').disabled = frames[ptFrame] === refFrame;
   $$('#frames .fr').forEach((r, i) => r.classList.toggle('cur', i === ptFrame));
-  status(frames[ptFrame] === refFrame ? 'Click to add a point · drag to move · Alt-click to delete' : 'Drag a point that’s off to fix it · ←/→ change frame');
+  status(t(frames[ptFrame] === refFrame ? 'Click to add a point · drag to move · Alt-click to delete' : 'Drag a point that’s off to fix it · ←/→ change frame'));
 }
 function stepFrame(d) { if (!frames.length) return; ptFrame = (ptFrame + d + frames.length) % frames.length; render(); }
 function drawPoints() {
@@ -497,13 +498,13 @@ function pointsDown(e, p) {
   else if (f === refFrame) {
     // snap to the strongest corner within ~12 preview px, so the point lands on something trackable
     const s = snapCorner(f.gray, clamp01(p.x / PW), clamp01(p.y / PH), Math.max(2, Math.round((12 * f.gray.w) / PW)));
-    if (s.strength < 2) { status('Not much detail here. Pick a corner, e.g. a roof or window edge'); return; }
+    if (s.strength < 2) { status(t('Not much detail here. Pick a corner, e.g. a roof or window edge')); return; }
     const id = ++ptSeq;
     points.push({ id });
     f.pts.set(id, { u: s.u, v: s.v, score: 1, manual: true });
     if (!ptsMode()) { st.alignModel = 'pts'; syncInputs(); }
     drag = { kind: 'pt', id };
-  } else { status(`Add new points on the reference frame (frame ${refIdx() + 1})`); return; }
+  } else { status(t('Add new points on the reference frame (frame {n})', { n: refIdx() + 1 })); return; }
   ov.setPointerCapture(e.pointerId);
   drawOverlay(); ptInfo();
 }
@@ -557,14 +558,14 @@ function listFrames() {
   L.textContent = '';
   frames.forEach((f, i) => {
     const row = document.createElement('div'); row.className = 'fr' + (st.tool === 'points' ? ' pick' : '') + (st.tool === 'points' && i === ptFrame ? ' cur' : '');
-    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = f.on; cb.setAttribute('aria-label', 'Include in composite');
+    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = f.on; cb.setAttribute('aria-label', t('Include in composite'));
     cb.onchange = () => { f.on = cb.checked; relayout(); };
     const th = document.createElement('canvas'); th.width = 64; th.height = Math.max(1, Math.round((64 * PH) / PW));
     th.getContext('2d').drawImage(f.prev, 0, 0, th.width, th.height);
     const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = `${i + 1}. ${f.name}`; nm.title = f.name;
-    const sh = document.createElement('span'); sh.className = 'sh'; sh.textContent = st.alignModel === 'off' ? '' : f === refFrame ? 'ref' : describeW(f.W);
-    const up = document.createElement('button'); up.textContent = '↑'; up.setAttribute('aria-label', 'Move up'); up.disabled = i === 0;
-    const dn = document.createElement('button'); dn.textContent = '↓'; dn.setAttribute('aria-label', 'Move down'); dn.disabled = i === frames.length - 1;
+    const sh = document.createElement('span'); sh.className = 'sh'; sh.textContent = st.alignModel === 'off' ? '' : f === refFrame ? t('ref') : describeW(f.W);
+    const up = document.createElement('button'); up.textContent = '↑'; up.setAttribute('aria-label', t('Move up')); up.disabled = i === 0;
+    const dn = document.createElement('button'); dn.textContent = '↓'; dn.setAttribute('aria-label', t('Move down')); dn.disabled = i === frames.length - 1;
     up.onclick = () => { [frames[i - 1], frames[i]] = [frames[i], frames[i - 1]]; runAlign(); };
     dn.onclick = () => { [frames[i + 1], frames[i]] = [frames[i], frames[i + 1]]; runAlign(); };
     th.onclick = nm.onclick = () => { if (st.tool === 'points') { ptFrame = i; render(); } };
@@ -574,7 +575,7 @@ function listFrames() {
   $('#count').textContent = frames.length ? `${active().length}/${frames.length}` : '';
   const sel = $('#base');
   sel.textContent = '';
-  const o0 = document.createElement('option'); o0.value = '-1'; o0.textContent = 'Last active photo'; sel.append(o0);
+  const o0 = document.createElement('option'); o0.value = '-1'; o0.textContent = t('Last active photo'); sel.append(o0);
   frames.forEach((f, i) => { const o = document.createElement('option'); o.value = String(i); o.textContent = `${i + 1}. ${f.name}`; sel.append(o); });
   sel.value = String(st.base >= 0 && st.base < frames.length ? st.base : -1);
   animInfo();
@@ -587,7 +588,7 @@ const PKEYS = ['roll', 'pitch', 'yaw', 'persp', 'scale', 'ox', 'oy'];
 const PCT = ['cx', 'cy', 'feather', 'ox', 'oy'];
 const disp = (k, v) => (PCT.includes(k) ? String(Math.round(v * 100)) : k === 'scale' ? (+v).toFixed(2) : String(+(+v).toFixed(2)));
 const setBox = (box, k, v) => { if (box && document.activeElement !== box) box.value = disp(k, v); };
-function syncProjLabel() { $('#projState').innerHTML = st.proj.quad ? '<span class="tag">custom</span>' : ''; }
+function syncProjLabel() { $('#projState').innerHTML = st.proj.quad ? `<span class="tag">${t('custom')}</span>` : ''; }
 function syncInputs() {
   for (const k of KEYS) {
     const el = $('#' + k); if (!el) continue;
@@ -600,6 +601,9 @@ function syncInputs() {
   $$('[data-mode-btn]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.modeBtn === st.mode)));
   $$('[data-tool]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tool === st.tool)));
   ov.style.cursor = st.tool === 'center' || st.tool === 'points' ? 'crosshair' : st.tool === 'proj' ? 'move' : 'none';
+  // Re-track / Clear points only change the result when Align uses the points
+  $('#ptTrack').disabled = $('#ptClear').disabled = !ptsMode();
+  $('#ptHint').hidden = ptsMode();
   syncProjLabel();
   animInfo();
 }
@@ -656,7 +660,7 @@ $$('[data-mode-btn]').forEach((b) => { b.onclick = () => { st.mode = b.dataset.m
 $$('[data-tool]').forEach((b) => {
   b.onclick = () => {
     const was = st.tool;
-    st.tool = b.dataset.tool;
+    st.tool = b.dataset.tool === 'points' && was === 'points' ? 'center' : b.dataset.tool; // the points button toggles
     if (st.tool === 'points' && was !== 'points') { setPlaying(false); ptFrame = refIdx(); }
     syncInputs();
     if ((was === 'points') !== (st.tool === 'points')) { listFrames(); render(); if (st.tool !== 'points') status(''); } else drawOverlay();
@@ -709,16 +713,16 @@ const vNum = (id, lo, hi) => Math.min(hi, Math.max(lo, +$('#' + id).value || 0))
 const vRange = () => { const d = vid.duration || 0; return { d, s: vNum('vStart', 0, d), e: vNum('vEnd', 0, d), n: Math.round(vNum('vCount', 2, MAX_FRAMES)) }; };
 function vUpdate() {
   const { s, e, n } = vRange();
-  $('#vStep').textContent = e > s ? `one every ${((e - s) / (n - 1)).toFixed(2)} s` : 'End must be after start';
+  $('#vStep').textContent = e > s ? t('one every {s} s', { s: ((e - s) / (n - 1)).toFixed(2) }) : t('End must be after start');
   $('#vGo').disabled = vBusy || !(e > s);
   ['vStart', 'vEnd', 'vCount', 'vSetStart', 'vSetEnd', 'vReplace'].forEach((id) => { $('#' + id).disabled = vBusy; });
-  $('#vCancel').textContent = vBusy ? 'Stop' : 'Cancel';
+  $('#vCancel').textContent = t(vBusy ? 'Stop' : 'Cancel');
 }
 function openVideo(file) {
   if (vBusy) return;
   if (vURL) URL.revokeObjectURL(vURL);
   vFile = file; vURL = URL.createObjectURL(file); vid.src = vURL;
-  $('#vInfo').textContent = file.name; $('#vMsg').textContent = 'Loading video…'; $('#vStep').textContent = ''; $('#vGo').disabled = true;
+  $('#vInfo').textContent = file.name; $('#vMsg').textContent = t('Loading video…'); $('#vStep').textContent = ''; $('#vGo').disabled = true;
   if (!vdlg.open) { try { vdlg.showModal(); } catch (e) { vdlg.setAttribute('open', ''); } }
 }
 function closeVideo() {
@@ -729,7 +733,7 @@ function closeVideo() {
 }
 vid.addEventListener('loadedmetadata', () => {
   const d = vid.duration;
-  if (!Number.isFinite(d) || d <= 0) { $('#vMsg').textContent = 'Could not read the video duration. Try MP4 or WebM.'; return; }
+  if (!Number.isFinite(d) || d <= 0) { $('#vMsg').textContent = t('Could not read the video duration. Try MP4 or WebM.'); return; }
   $('#vStart').value = 0; $('#vEnd').value = +d.toFixed(2); $('#vStart').max = $('#vEnd').max = d.toFixed(2);
   $('#vCount').value = 24;
   $('#vInfo').textContent = `${vFile.name} · ${vid.videoWidth}×${vid.videoHeight} · ${fmtT(d)}`;
@@ -737,7 +741,7 @@ vid.addEventListener('loadedmetadata', () => {
 });
 vid.addEventListener('error', () => {
   if (!vFile) return;
-  $('#vMsg').textContent = 'Can’t decode this video. Convert to H.264 MP4 and try again.';
+  $('#vMsg').textContent = t('Can’t decode this video. Convert to H.264 MP4 and try again.');
   $('#vGo').disabled = true;
 });
 ['vStart', 'vEnd', 'vCount'].forEach((id) => $('#' + id).addEventListener('input', vUpdate));
@@ -767,23 +771,23 @@ $('#vGo').onclick = async () => {
   try {
     for (let i = 0; i < n && !vAbort; i++) {
       // Don’t seek to exactly the end: some browsers return no image at `duration`
-      const t = Math.max(0, Math.min(s + ((e - s) * i) / (n - 1), d - 0.04));
-      $('#vMsg').textContent = `Extracting ${i + 1}/${n} (${fmtT(t)})…`;
-      await seekTo(t);
+      const at = Math.max(0, Math.min(s + ((e - s) * i) / (n - 1), d - 0.04));
+      $('#vMsg').textContent = t('Extracting {i}/{n} ({t})…', { i: i + 1, n, t: fmtT(at) });
+      await seekTo(at);
       g.drawImage(vid, 0, 0, W, H);
       const blob = await new Promise((r) => cv.toBlob(r, 'image/jpeg', 0.95));
       if (!blob) throw new Error('JPEG encoding failed');
-      out.push(new File([blob], `${stem}_${String(i + 1).padStart(3, '0')}_${t.toFixed(2)}s.jpg`, { type: 'image/jpeg', lastModified: t0 + Math.round(t * 1000) }));
+      out.push(new File([blob], `${stem}_${String(i + 1).padStart(3, '0')}_${at.toFixed(2)}s.jpg`, { type: 'image/jpeg', lastModified: t0 + Math.round(at * 1000) }));
     }
   } catch (x) { err = x; }
   vBusy = false; vid.controls = true; vUpdate();
-  if (err) { $('#vMsg').textContent = 'Extraction failed: ' + (err.message || err); return; }
-  if (vAbort) { $('#vMsg').textContent = `Stopped (${out.length} frames extracted, none added)`; return; }
+  if (err) { $('#vMsg').textContent = t('Extraction failed: {e}', { e: err.message || err }); return; }
+  if (vAbort) { $('#vMsg').textContent = t('Stopped ({n} frames extracted, none added)', { n: out.length }); return; }
   const replace = $('#vReplace').checked;
   closeVideo();
   if (replace) { frames = []; refFrame = null; }
   await addFiles(out);
-  status(`Extracted ${out.length} frames from the video`);
+  status(t('Extracted {n} frames from the video', { n: out.length }));
 };
 
 /* ---------- Export: decode each original, accumulate integer weights ---------- */
@@ -794,7 +798,7 @@ $('#export').onclick = async () => {
     const lim = +$('#exSize').value, sc = lim ? Math.min(1, lim / Math.max(W0, H0)) : 1;
     const EW = Math.round(W0 * sc), EH = Math.round(H0 * sc), { x0, y0, x1, y1 } = crop;
     const ow = Math.round((x1 - x0) * EW), oh = Math.round((y1 - y0) * EH), n = ow * oh;
-    status(`Computing slices ${ow}×${oh}…`); await tick();
+    status(t('Computing slices {w}×{h}…', { w: ow, h: oh })); await tick();
     const L = buildLabels(ow, oh, labelConfig(ow, oh, maskAt(ow, oh)));
     const ph = Math.round(shownPhase()); // export the step playback is currently on
     if (ph) { const R = remap(ph); for (let p = 0; p < n; p++) { L.A[p] = R.lo[L.A[p]]; L.B[p] = R.lo[L.B[p]]; } }
@@ -811,7 +815,7 @@ $('#export').onclick = async () => {
     const cx = cv.getContext('2d', { willReadFrequently: true });
     let done = 0;
     for (const fi of used) {
-      status(`Compositing ${++done}/${used.size}…`); await tick();
+      status(t('Compositing {i}/{n}…', { i: ++done, n: used.size })); await tick();
       const f = frames[fi], src = f.demo || (await createImageBitmap(f.file));
       drawWarped(cx, src, EW, EH, f.W, ow, oh);
       if (!f.demo && src.close) src.close();
@@ -833,14 +837,14 @@ $('#export').onclick = async () => {
     const blob = await new Promise((r) => cv.toBlob(r, ext === 'png' ? 'image/png' : 'image/jpeg', 0.93));
     await deliver(blob, `timeslice-${st.mode}-${ow}x${oh}.${ext}`);
   } catch (err) {
-    status('Export failed: ' + ((err && err.message) || err));
+    status(t('Export failed: {e}', { e: (err && err.message) || err }));
   }
   busy = false; btn.disabled = false;
 };
 /* ---------- GIF export: composite every playback step, quantize and encode per frame ---------- */
 $('#gifExport').onclick = async () => {
   if (busy || !LBL) return;
-  if (active().length < 2) { status('A GIF needs at least two active photos'); return; }
+  if (active().length < 2) { status(t('A GIF needs at least two active photos')); return; }
   busy = true;
   const btn = $('#gifExport'), was = playing;
   btn.disabled = true; setPlaying(false);
@@ -854,16 +858,16 @@ $('#gifExport').onclick = async () => {
     gctx.imageSmoothingQuality = 'high';
     const gif = new GifWriter(gw, gh), img = fctx.createImageData(OW, OH), dither = $('#gifDither').checked;
     for (let i = 0; i < total; i++) {
-      status(`Rendering GIF ${i + 1}/${total}…`); await tick();
+      status(t('Rendering GIF {i}/{n}…', { i: i + 1, n: total })); await tick();
       fctx.putImageData(composeTo(img, LBL, remap(i / sub)), 0, 0);
       gctx.drawImage(full, 0, 0, gw, gh);
       gif.addFrame(gctx.getImageData(0, 0, gw, gh).data, delay, dither);
     }
     const blob = new Blob(gif.end(), { type: 'image/gif' });
     await deliver(blob, `timeslice-${st.mode}-${gw}x${gh}.gif`);
-    status(`Exported GIF · ${gw}×${gh} · ${total} frames · ${(blob.size / 1048576).toFixed(1)} MB`);
+    status(t('Exported GIF · {w}×{h} · {n} frames · {mb} MB', { w: gw, h: gh, n: total, mb: (blob.size / 1048576).toFixed(1) }));
   } catch (err) {
-    status('GIF export failed: ' + ((err && err.message) || err));
+    status(t('GIF export failed: {e}', { e: (err && err.message) || err }));
   }
   busy = false; btn.disabled = false;
   if (was) setPlaying(true);
@@ -873,12 +877,12 @@ const claudeDownloads = window.claude && window.claude.use ? Promise.resolve(win
 async function deliver(blob, name) {
   const dl = await claudeDownloads;
   if (dl) {
-    try { await dl.save({ filename: name, data: blob }); status('Exported ' + name); return; }
-    catch (e) { if (e && e.code === 'declined') { status('Save cancelled'); return; } }
+    try { await dl.save({ filename: name, data: blob }); status(t('Exported {name}', { name })); return; }
+    catch (e) { if (e && e.code === 'declined') { status(t('Save cancelled')); return; } }
   }
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a'); a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
-  status('Exported ' + name);
+  status(t('Exported {name}', { name }));
   if (dl !== null || window.top !== window) { $('#dlgImg').src = url; try { $('#dlg').showModal(); } catch (e) { /* ignore */ } }
 }
 
@@ -886,11 +890,11 @@ async function deliver(blob, name) {
 // Default photos: 24 frames of a Taipei day-to-night time-lapse (see src/demo-frames.js)
 async function loadDemo() {
   const tok = ++demoTok;
-  status('Loading demo…');
+  status(t('Loading demo…'));
   let imgs;
   try {
     imgs = await Promise.all(DEMO_FRAMES.map(async (url) => { const im = new Image(); im.src = url; await im.decode(); return im; }));
-  } catch (e) { status('Could not load the demo frames'); return; }
+  } catch (e) { status(t('Could not load the demo frames')); return; }
   if (tok !== demoTok) return; // photos were added or cleared while decoding
   setPlaying(false); animPhase = 0;
   W0 = DEMO_W; H0 = DEMO_H; sizePreview(); isDemo = true; $('#demoNote').hidden = false;
@@ -900,5 +904,17 @@ async function loadDemo() {
   status('');
   syncInputs(); runAlign();
 }
+/* ---------- Language ---------- */
+function syncLangButton() {
+  const zh = getLang() === 'zh', b = $('#lang');
+  b.textContent = zh ? 'EN' : '中文';
+  b.setAttribute('aria-label', zh ? 'Switch to English' : '切换到中文');
+}
+$('#lang').onclick = () => {
+  setLang(getLang() === 'zh' ? 'en' : 'zh'); syncLangButton();
+  // Redraw what scripts write, so it picks up the new language
+  status(''); listFrames(); syncInputs(); setPlaying(playing); if (st.tool === 'points' && frames.length) render();
+};
+applyLang(); syncLangButton();
 syncInputs();
 loadDemo();

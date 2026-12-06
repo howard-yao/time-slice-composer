@@ -13,6 +13,8 @@ button,select,input{font:inherit;color:inherit}
 .logo{width:18px;height:18px;color:var(--acc)}
 .gh{color:var(--mute);text-decoration:none;font-size:12px}
 .gh:hover{color:var(--ink)}
+.topr{display:inline-flex;align-items:center;gap:14px}
+.lang{background:none;border:0;padding:0;cursor:pointer;font:inherit;font-size:12px}
 
 main{display:grid;grid-template-columns:minmax(0,1fr) 320px;min-height:0}
 
@@ -84,6 +86,7 @@ input[type=range]::-moz-range-thumb{width:12px;height:12px;border:0;border-radiu
 #panel[data-mode=linear] .g-ang,#panel[data-mode=angular] .g-ang,#panel[data-mode=grid] .g-grid{display:block}
 #panel[data-mode=grid] .g-cont{display:none}
 .g-pts{display:none}#panel[data-tool=points] .g-pts{display:block}#panel[data-tool=points] .g-mask{display:none}
+.ptbar{margin-top:8px;padding-left:calc(5.8em + 8px)}
 .stepper{flex-wrap:nowrap}#ptInfo{flex:1;text-align:center;color:var(--soft);font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .fr.cur{background:var(--raise);border-radius:4px}.fr.pick .nm{cursor:pointer}
 

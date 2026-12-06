@@ -5,12 +5,13 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Time Slice Composer</title>
 <meta name="description" content="Align photos shot from the same spot and blend them into one time-slice image or looping GIF, in the browser.">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Crect x='1.5' y='5.5' width='11' height='11' rx='2.5' fill='none' stroke='%234fd1c5' stroke-width='2' opacity='.5'/%3E%3Crect x='6.5' y='2.5' width='11' height='11' rx='2.5' fill='none' stroke='%234fd1c5' stroke-width='2'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header class="top">
   <span class="brand"><svg class="logo" viewBox="0 0 20 20" aria-hidden="true"><rect x="1.5" y="5.5" width="11" height="11" rx="2.5" fill="none" stroke="currentColor" stroke-width="2" opacity=".5"/><rect x="6.5" y="2.5" width="11" height="11" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>Time Slice Composer</span>
-  <a class="gh" href="https://github.com/howard-yao/time-slice-composer">GitHub</a>
+  <span class="topr"><button class="gh lang" id="lang" type="button" aria-label="切换到中文">中文</button><a class="gh" href="https://github.com/howard-yao/time-slice-composer">GitHub</a></span>
 </header>
 <main>
 <div class="stage">
@@ -33,6 +34,12 @@
     <div class="seg"><span class="lbl">Sort</span><button class="btn sm" data-sort="name">Name</button><button class="btn sm" data-sort="time">Date</button><button class="btn sm" data-sort="rev">Reverse</button></div>
     <div class="fl" id="frames"></div>
     <div class="row"><label for="alignModel">Align</label><select id="alignModel"><option value="off">Off</option><option value="shift">Shift</option><option value="similarity">Rotate + scale</option><option value="homography">Perspective</option><option value="pts">Points (rotate + scale)</option><option value="ptsh">Points (perspective)</option></select></div>
+    <div class="seg ptbar"><button class="btn sm" data-tool="points" title="Click the reference frame to add a point · drag to fix · Alt-click to delete">Reference points</button></div>
+    <div class="g-pts">
+      <div class="seg stepper"><button class="btn sm" id="ptPrev" aria-label="Previous frame">◀</button><span id="ptInfo"></span><button class="btn sm" id="ptNext" aria-label="Next frame">▶</button></div>
+      <div class="seg"><button class="btn sm" id="ptTrack">Re-track</button><button class="btn sm" id="ptClear">Clear points</button><button class="btn sm" id="ptRef" title="Use this frame as the reference: output framing, mask and points follow it">Set as reference</button></div>
+      <p class="hint" id="ptHint">Re-track and Clear points only apply when Align is set to Points.</p>
+    </div>
   </section>
 
   <section>
@@ -100,11 +107,6 @@
       <button class="btn" data-tool="proj" title="Drag a corner, or drag inside the frame to move it">Corners</button>
       <button class="btn" data-tool="brush" title="Painted areas are not sliced and come from one photo">Mask</button>
       <button class="btn" data-tool="erase">Erase</button>
-      <button class="btn" data-tool="points" title="Click the reference frame to add a point · drag to fix · Alt-click to delete">Points</button>
-    </div>
-    <div class="g-pts">
-      <div class="seg stepper"><button class="btn sm" id="ptPrev" aria-label="Previous frame">◀</button><span id="ptInfo"></span><button class="btn sm" id="ptNext" aria-label="Next frame">▶</button></div>
-      <div class="seg"><button class="btn sm" id="ptTrack">Re-track</button><button class="btn sm" id="ptClear">Clear points</button><button class="btn sm" id="ptRef" title="Use this frame as the reference: output framing, mask and points follow it">Set as reference</button></div>
     </div>
     <div class="g-mask">
     <div class="row"><label for="brush">Brush</label><input type="range" id="brush" min="4" max="140" step="1"><span class="nv" data-u="px"><input class="num" id="o-brush" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Brush value"></span></div>
