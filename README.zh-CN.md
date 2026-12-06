@@ -17,6 +17,7 @@
 欢迎提出优化意见
 
 ![Time Slice Composer](docs/example.jpg)
+
 <sub>照片：[Albert Dros](https://www.albertdros.com/profile/albertdros/profile)</sub>
 
 ## 演示
@@ -28,6 +29,7 @@
 播放切片动画：
 
 ![播放演示](docs/city-motion.gif)
+
 <sub>视频素材：[Day to Night Time Lapse of Taipei](https://www.pexels.com/video/day-to-night-time-lapse-of-taipei-6528707/)，作者 [Timo Volz](https://www.pexels.com/@timo-volz-837240/)，来自 Pexels</sub>
 
 ## 功能

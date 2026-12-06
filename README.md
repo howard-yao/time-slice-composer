@@ -17,6 +17,7 @@ Try it: https://howard-yao.github.io/time-slice-composer/
 Ideas and feedback are always welcome.
 
 ![Time Slice Composer](docs/example.jpg)
+
 <sub>Photos by [Albert Dros](https://www.albertdros.com/profile/albertdros/profile)</sub>
 
 ## Demo
@@ -28,6 +29,7 @@ Adjusting a wedge pattern:
 Playing the slices back as an animation:
 
 ![Playback demo](docs/city-motion.gif)
+
 <sub>Video: [Day to Night Time Lapse of Taipei](https://www.pexels.com/video/day-to-night-time-lapse-of-taipei-6528707/) by [Timo Volz](https://www.pexels.com/@timo-volz-837240/) on Pexels</sub>
 
 ## Features
