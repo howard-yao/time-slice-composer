@@ -16,7 +16,7 @@
 <div class="stage">
   <div class="wrap" id="wrap"><canvas id="view" width="4" height="3"></canvas><canvas id="ov" width="4" height="3"></canvas></div>
   <div id="empty" hidden>Drop photos or a video here</div>
-  <p class="foot"><span id="status" aria-live="polite"></span><span class="note" id="demoNote">Demo frames. Drop in your own photos to replace them.</span></p>
+  <p class="foot"><span id="status" aria-live="polite"></span><span class="note" id="demoNote">Demo: Taipei time-lapse by <a href="https://www.pexels.com/video/day-to-night-time-lapse-of-taipei-6528707/" target="_blank" rel="noopener">Timo Volz</a> on Pexels. Drop in your own photos to replace it.</span></p>
 </div>
 
 <aside class="panel" id="panel" data-mode="rect">
@@ -104,7 +104,7 @@
     </div>
     <div class="g-pts">
       <div class="seg stepper"><button class="btn sm" id="ptPrev" aria-label="Previous frame">◀</button><span id="ptInfo"></span><button class="btn sm" id="ptNext" aria-label="Next frame">▶</button></div>
-      <div class="seg"><button class="btn sm" id="ptTrack">Re-track</button><button class="btn sm" id="ptClear">Clear points</button></div>
+      <div class="seg"><button class="btn sm" id="ptTrack">Re-track</button><button class="btn sm" id="ptClear">Clear points</button><button class="btn sm" id="ptRef" title="Use this frame as the reference: output framing, mask and points follow it">Set as reference</button></div>
     </div>
     <div class="g-mask">
     <div class="row"><label for="brush">Brush</label><input type="range" id="brush" min="4" max="140" step="1"><span class="nv" data-u="px"><input class="num" id="o-brush" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Brush value"></span></div>

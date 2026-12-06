@@ -4,7 +4,7 @@ import { toGray, buildPyramid, pairShift } from './align.js';
 import { mul3, eccPrep, eccAlign, warpPerspective, clipConvex, inscribedRect, trackPoint, fitPoints, snapCorner } from './ecc.js';
 import { buildLabels, cyclePos, cycleLength } from './slicer.js';
 import { GifWriter } from './gif.js';
-import { makeDemoScene } from './demo.js';
+import { DEMO_W, DEMO_H, DEMO_FRAMES } from './demo-frames.js';
 
 const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
 const PREV_MAX = 960, ALIGN_MAX = 480, MAX_FRAMES = 255, STORE = 'time-slice-v2';
@@ -14,7 +14,7 @@ const scratch = document.createElement('canvas'), sctx = scratch.getContext('2d'
 
 let frames = [], refFrame = null, W0 = 0, H0 = 0, PW = 0, PH = 0, uidSeq = 0;
 let crop = { x0: 0, y0: 0, x1: 1, y1: 1 }, aligned = [], OW = 0, OH = 0;
-let maskEmpty = true, isDemo = false, undo = [], alignTok = 0, busy = false;
+let maskEmpty = true, isDemo = false, demoTok = 0, undo = [], alignTok = 0, busy = false;
 
 const st = {
   mode: 'rect', n: 12, cx: 0.5, cy: 0.3, ang: 0, feather: 0, rev: false,
@@ -49,7 +49,7 @@ function makeFrame(name, src, extra) {
 async function addFiles(list) {
   const files = [...list].filter((f) => /^image\//.test(f.type) || /\.(jpe?g|png|webp|tiff?|heic)$/i.test(f.name));
   if (!files.length) return;
-  if (isDemo || !frames.length) { frames = []; W0 = H0 = 0; isDemo = false; $('#demoNote').hidden = true; }
+  if (isDemo || !frames.length) { demoTok++; frames = []; W0 = H0 = 0; isDemo = false; $('#demoNote').hidden = true; }
   let bad = 0;
   for (let i = 0; i < files.length; i++) {
     if (frames.length >= MAX_FRAMES) { status(`At most ${MAX_FRAMES} photos; the rest were skipped`); break; }
@@ -454,6 +454,7 @@ function showPointsFrame() {
   view.width = ov.width = PW; view.height = ov.height = PH;
   vctx.drawImage(frames[ptFrame].prev, 0, 0);
   drawOverlay(); ptInfo();
+  $('#ptRef').disabled = frames[ptFrame] === refFrame;
   $$('#frames .fr').forEach((r, i) => r.classList.toggle('cur', i === ptFrame));
   status(frames[ptFrame] === refFrame ? 'Click to add a point · drag to move · Alt-click to delete' : 'Drag a point that’s off to fix it · ←/→ change frame');
 }
@@ -520,6 +521,22 @@ function removePoint(id) {
   points = points.filter((p) => p.id !== id);
   drawOverlay(); ptInfo(); scheduleAlign();
 }
+// Changing the reference moves the output framing to that frame. The mask was painted in the old
+// reference's coords, so it is resampled through the new reference's current warp.
+function setReference(i) {
+  const nf = frames[i];
+  if (!nf || nf === refFrame) return;
+  const Wi = invert3(nf.W);
+  if (!maskEmpty && Wi) {
+    const D = [PW, 0, 0, 0, PH, 0, 0, 0, 1], A0 = mul3(mul3(D, Wi), invert3(D)), A = A0.map((v) => v / A0[8]);
+    const moved = warpPerspective(mctx.getImageData(0, 0, PW, PH).data, PW, PH, A, PW, PH);
+    mctx.putImageData(new ImageData(moved, PW, PH), 0, 0);
+    undo = []; // old strokes were in the old reference's coords
+  }
+  refFrame = nf;
+  runAlign();
+}
+$('#ptRef').onclick = () => setReference(ptFrame);
 $('#ptPrev').onclick = () => stepFrame(-1);
 $('#ptNext').onclick = () => stepFrame(1);
 $('#ptTrack').onclick = () => {
@@ -545,7 +562,7 @@ function listFrames() {
     const th = document.createElement('canvas'); th.width = 64; th.height = Math.max(1, Math.round((64 * PH) / PW));
     th.getContext('2d').drawImage(f.prev, 0, 0, th.width, th.height);
     const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = `${i + 1}. ${f.name}`; nm.title = f.name;
-    const sh = document.createElement('span'); sh.className = 'sh'; sh.textContent = st.alignModel !== 'off' ? describeW(f.W) : '';
+    const sh = document.createElement('span'); sh.className = 'sh'; sh.textContent = st.alignModel === 'off' ? '' : f === refFrame ? 'ref' : describeW(f.W);
     const up = document.createElement('button'); up.textContent = '↑'; up.setAttribute('aria-label', 'Move up'); up.disabled = i === 0;
     const dn = document.createElement('button'); dn.textContent = '↓'; dn.setAttribute('aria-label', 'Move down'); dn.disabled = i === frames.length - 1;
     up.onclick = () => { [frames[i - 1], frames[i]] = [frames[i], frames[i - 1]]; runAlign(); };
@@ -671,7 +688,7 @@ $$('[data-sort]').forEach((b) => {
 });
 $('#file').onchange = (e) => { addFiles(e.target.files); e.target.value = ''; };
 $('#demo').onclick = () => loadDemo();
-$('#clear').onclick = () => { setPlaying(false); animPhase = 0; frames = []; refFrame = null; isDemo = false; maskEmpty = true; $('#demoNote').hidden = true; status(''); relayout(); };
+$('#clear').onclick = () => { demoTok++; setPlaying(false); animPhase = 0; frames = []; refFrame = null; isDemo = false; maskEmpty = true; $('#demoNote').hidden = true; status(''); relayout(); };
 let dragDepth = 0;
 document.addEventListener('dragenter', (e) => { e.preventDefault(); dragDepth++; document.body.classList.add('drag'); });
 document.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('drag'); } });
@@ -866,13 +883,21 @@ async function deliver(blob, name) {
 }
 
 /* ---------- Demo ---------- */
-function loadDemo() {
-  W0 = 1200; H0 = 900; sizePreview(); isDemo = true; $('#demoNote').hidden = false;
-  const scene = makeDemoScene(W0, H0, 12);
-  frames = scene.frames.map((f, i) => makeFrame(f.name, f.canvas, { demo: f.canvas, time: i }));
+// Default photos: 24 frames of a Taipei day-to-night time-lapse (see src/demo-frames.js)
+async function loadDemo() {
+  const tok = ++demoTok;
+  status('Loading demo…');
+  let imgs;
+  try {
+    imgs = await Promise.all(DEMO_FRAMES.map(async (url) => { const im = new Image(); im.src = url; await im.decode(); return im; }));
+  } catch (e) { status('Could not load the demo frames'); return; }
+  if (tok !== demoTok) return; // photos were added or cleared while decoding
+  setPlaying(false); animPhase = 0;
+  W0 = DEMO_W; H0 = DEMO_H; sizePreview(); isDemo = true; $('#demoNote').hidden = false;
+  frames = imgs.map((im, i) => makeFrame(`Taipei ${String(i + 1).padStart(2, '0')}`, im, { demo: im, time: i }));
   refFrame = frames[0];
-  scene.paintMask(mctx, PW / W0); maskEmpty = false;
-  Object.assign(st, { mode: 'rect', n: 12, cx: 0.5, cy: 0.3, feather: 0, rev: false, base: -1, showMask: false, tool: 'center', proj: { ...DEFAULT_PROJ } });
+  Object.assign(st, { mode: 'angular', n: frames.length, cx: 0.48, cy: 0.5, ang: 0, feather: 0, rev: false, base: -1, showMask: false, tool: 'center', proj: { ...DEFAULT_PROJ } });
+  status('');
   syncInputs(); runAlign();
 }
 syncInputs();
