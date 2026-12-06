@@ -1,4 +1,4 @@
-# Time Slice Composer
+# 时间切片工具 Time Slice Composer
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Deploy](https://github.com/howard-yao/time-slice-composer/actions/workflows/pages.yml/badge.svg)](https://github.com/howard-yao/time-slice-composer/actions/workflows/pages.yml)
 
